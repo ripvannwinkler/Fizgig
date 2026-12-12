@@ -3716,10 +3716,25 @@ function previewMode(m) {
 }
 
 // ---- Start tab: the News card (fizgig/web/news.py, newest first) ----------------------------------------------
+// The card is a <details>: its title folds the news away, and this browser remembers which way you left it.
+const NEWS_SHUT = "fizgig.newsShut";
+function newsFold() {
+  const card = $("newsCard");
+  if (card.dataset.fold) return;                      // once: a schema reload redraws the items, not the fold
+  card.dataset.fold = "1";
+  let shut = false;
+  try { shut = localStorage.getItem(NEWS_SHUT) === "1"; } catch (e) { /* private window: open */ }
+  card.open = !shut;
+  card.addEventListener("toggle", () => {
+    try { localStorage.setItem(NEWS_SHUT, card.open ? "0" : "1"); } catch (e) { /* not kept */ }
+  });
+}
+
 function newsCard() {
   const host = $("newsCard");
   const items = (S.schema.news || []).slice(0, 3);
   host.style.display = items.length ? "" : "none";
+  newsFold();
   const body = $("newsBody");
   body.innerHTML = "";
   for (const it of items) {
