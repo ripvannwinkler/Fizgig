@@ -2476,6 +2476,48 @@ function selTouches(node) {
   return !!sel && !sel.isCollapsed && sel.rangeCount > 0 && sel.containsNode(node, true);
 }
 
+// a log follows its newest line while you are at its end, and stops the moment you scroll back. Its geometry is read
+// as we draw, not when the line arrived: a tab replaying the backlog lands at the bottom too, where reading the
+// scroll position of an empty console (0 of 0) used to say it was somewhere in the middle already
+const logStick = new WeakMap();
+function logWatch(log) {
+  if (logStick.has(log)) return;
+  logStick.set(log, {stick: true});
+  log.addEventListener("scroll", () => {
+    const st = logStick.get(log);
+    if (!st) return;
+    // a scroll we set off ourselves is not you scrolling: the browser delivers it after the next lines landed, by
+    // which time the log is past its end again, and reading that as a scroll back would stop the follow for good
+    if (st.expected !== undefined && Math.abs(log.scrollTop - st.expected) < 2) return;
+    st.expected = undefined;
+    st.stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  }, {passive: true});
+}
+
+// scrolling a log must never move the page around it: the pane and the window keep the place they had, whatever
+// caret, scroll anchor or gesture the write sets off
+function stayPut(run) {
+  const pane = document.querySelector(".notebook-pane");
+  const top = pane ? pane.scrollTop : 0, y = window.scrollY;
+  try { return run(); }
+  finally {
+    if (pane && pane.scrollTop !== top) pane.scrollTop = top;
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  }
+}
+
+function logToEnd(log) {
+  logWatch(log);
+  const st = logStick.get(log);
+  if (log.scrollHeight <= log.clientHeight) { if (st) st.stick = true; return; }   // nothing to scroll: not scrolled up
+  if (st && !st.stick) return;                                                     // you scrolled back: leave it there
+  const end = log.scrollHeight - log.clientHeight;
+  if (Math.abs(log.scrollTop - end) >= 2) {
+    if (st) st.expected = end;   // the scroll event this sets off is ours, not yours
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
 // the logs resize by dragging their corner (style.css); the height a log was dragged to comes back next time
 for (const id of ["console", "capLog"]) {
   const box = $(id), key = "fizgig.logHeight." + id;
@@ -2515,26 +2557,27 @@ function followLog() {
   };
   const write = () => {
     queued = false;
-    if (!held.length) { trim(); return; }   // a trim that waited on a selection
-    const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
-    let cur = live();
-    if (selTouches(cur)) return;   // resumes on selectionchange
-    let tail = cur.nodeValue, done = "";
-    const put = () => { if (done) { out.insertBefore(document.createTextNode(done), cur); done = ""; } cur.nodeValue = tail; };
-    while (held.length) {
-      const line = held.shift();
-      if (line === "\u0000clear\n") { out.textContent = ""; cur = live(); tail = done = ""; continue; }   // a new run: its own log from here
-      const piece = line.split("\r").pop();
-      if (line.includes("\r") && !line.endsWith("\n")) tail = piece;   // keep only the bar's latest state
-      else {
-        const text = tail + piece, cut = text.lastIndexOf("\n") + 1;
-        if (cut) { done += text.slice(0, cut); tail = text.slice(cut); }
-        else tail = text;
+    stayPut(() => {
+      if (!held.length) { trim(); return; }   // a trim that waited on a selection
+      let cur = live();
+      if (selTouches(cur)) return;   // resumes on selectionchange
+      let tail = cur.nodeValue, done = "";
+      const put = () => { if (done) { out.insertBefore(document.createTextNode(done), cur); done = ""; } cur.nodeValue = tail; };
+      while (held.length) {
+        const line = held.shift();
+        if (line === "\u0000clear\n") { out.textContent = ""; cur = live(); tail = done = ""; continue; }   // a new run: its own log from here
+        const piece = line.split("\r").pop();
+        if (line.includes("\r") && !line.endsWith("\n")) tail = piece;   // keep only the bar's latest state
+        else {
+          const text = tail + piece, cut = text.lastIndexOf("\n") + 1;
+          if (cut) { done += text.slice(0, cut); tail = text.slice(cut); }
+          else tail = text;
+        }
       }
-    }
-    put();
-    trim();
-    if (atEnd) out.scrollTop = out.scrollHeight;
+      put();
+      trim();
+      logToEnd(out);
+    });
   };
   const queue = () => { if (!queued) { queued = true; setTimeout(write, 50); } };
   S.logQueue = queue;   // the newest stream's: a reconnect replaces it
@@ -5101,9 +5144,10 @@ async function profilerPoll() {
   $("pfStatus").textContent = running ? st.text : st.state === "done" ? "Done." : st.state === "stopped" ? "Stopped." :
     st.state === "failed" ? "Error - see below." : "";
   const log = $("pfLog");
-  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-  log.textContent = [...st.log.filter((l) => !/^INFO:/.test(l)), ...(res ? ["", ...res.lines] : []), ...(st.state === "failed" ? ["", st.error] : [])].join("\n");
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  stayPut(() => {
+    log.textContent = [...st.log.filter((l) => !/^INFO:/.test(l)), ...(res ? ["", ...res.lines] : []), ...(st.state === "failed" ? ["", st.error] : [])].join("\n");
+    logToEnd(log);
+  });
   if (res && res.report) {
     $("pfReport").href = `/api/profile/report?path=${encodeURIComponent(res.report)}&t=${encodeURIComponent(TOKEN)}`;
     $("pfReport").style.display = "";
@@ -6479,8 +6523,10 @@ async function pollPrep() {
   const r = await api("/api/prep/status?since=" + S.prep.logSize).catch(() => null);
   if (r) {
     if (r.size < S.prep.logSize) { $("prepLog").textContent = ""; S.prep.logSize = 0; }
-    if (r.log) { $("prepLog").textContent += r.log; $("prepLog").scrollTop = $("prepLog").scrollHeight; }
-    if (r.log && S.prep.masking) { $("maskLog").textContent += r.log; $("maskLog").scrollTop = $("maskLog").scrollHeight; }
+    stayPut(() => {
+      if (r.log) { $("prepLog").textContent += r.log; logToEnd($("prepLog")); }
+      if (r.log && S.prep.masking) { $("maskLog").textContent += r.log; logToEnd($("maskLog")); }
+    });
     S.prep.logSize = r.size;
     const was = S.prep.running;
     S.prep.running = r.state === "running";
@@ -10746,11 +10792,8 @@ async function pollCaptions() {
   // Unload while it is still loading too: it ends the load and frees what it took (#366)
   $("capStop").disabled = !busy; $("capUnload").disabled = (busy && st.state !== "loading") || !st.loaded;
   const log = $("capLog");
-  if (!selTouches(log)) {   // mid-selection: skip, the next poll brings the whole log again
-    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-    log.textContent = st.log.join("\n");
-    if (atEnd) log.scrollTop = log.scrollHeight;
-  }
+  if (!selTouches(log))   // mid-selection: skip, the next poll brings the whole log again
+    stayPut(() => { log.textContent = st.log.join("\n"); logToEnd(log); });
   if (S.cap.lastState && ["loading", "running", "translating"].includes(S.cap.lastState) && !busy) loadCaptions();   // done: the new captions
   else if (busy && Date.now() - (S.cap.liveAt || 0) > 5000) { S.cap.liveAt = Date.now(); captionsLive(); }
   S.cap.lastState = st.state;

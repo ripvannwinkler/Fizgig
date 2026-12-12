@@ -857,6 +857,10 @@ input[type="range"] {
   padding: 10px;
   height: 240px;
   overflow-y: auto;
+  /* a log scrolls itself and nothing else: at its end a wheel or key gives up rather than carrying on into the
+     page, and the page never anchors its scroll on the lines streaming in */
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   white-space: pre-wrap;
   word-break: break-all;
   line-height: 1.4;
@@ -3322,3 +3326,6 @@ label[title]:has(.tip-mark) { cursor: help; }
 /* the logs resize by dragging; app.js remembers the height */
 .console-terminal { resize: vertical; overflow: auto; min-height: 120px; max-height: none; flex-shrink: 0; }
 .console-terminal:empty { height: 0 !important; min-height: 0; resize: none; }
+/* a log is never taller than the window reading it, however tall it was dragged: one taller than the screen could
+   only be followed by moving the page */
+#console, #capLog, #pfLog { max-height: min(70vh, 420px); }
