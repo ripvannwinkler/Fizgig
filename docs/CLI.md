@@ -975,7 +975,7 @@ Standard LoRAs on every picture family (not edits, sliders, fine-tunes or MiniMa
 | Flag | Meaning |
 |---|---|
 | `--stage_dataset_config small.toml` | the smaller size's TOML |
-| `--stage_until 0.3` | the share of the run's epochs at the smaller size (the GUI offers 0.2, 0.3 and 0.5) |
+| `--stage_until 0.3` | the share of the run's epochs at the smaller size (the GUI offers 0.2, 0.3, 0.5 and 0.75) |
 | `--stage_blend 0.1` | the share of the run the change blends over (default 0.1) |
 
 The log says when each part starts. In a Z-Image Turbo test, 0.25 MP for the first 30% of a 1 MP run took about a fifth less time, with likeness arriving a little later.

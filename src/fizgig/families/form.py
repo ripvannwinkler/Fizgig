@@ -64,7 +64,7 @@ ROW_GROUPS = (
     ("elementboost", "Element boost (experimental)", ("FACE_BOOST", "FACE_BOOST_AREA")),
 )
 STAGE_MPS = ("Off", "0.25", "0.37", "0.5", "0.75")
-STAGE_UNTILS = ("20%", "30%", "50%")
+STAGE_UNTILS = ("20%", "30%", "50%", "75%")
 STAGE_HINT = ("Trains the first part of the run at this smaller size, then the full Target Megapixels: those epochs "
               "run faster (about a fifth less training time at 0.25 MP for the first 30%). Likeness arrives a little "
               "later than training at the full size throughout, so allow a few more epochs. Below Target Megapixels "
