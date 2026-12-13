@@ -6687,6 +6687,10 @@ async function lookPickOpen() {
   host.replaceChildren(el("div", {class: "field-hint", text: "Loading the folder's pictures…"}));
   const r = await api(`/api/captions?folder=${encodeURIComponent(S.imageFolder)}&ext=${encodeURIComponent(capExt())}&family=${encodeURIComponent(S.family || "")}`).catch(() => ({items: []}));
   const pics = r.items.filter((it) => /\.(png|jpe?g|webp|bmp)$/i.test(it.name));
+  // baselines deleted since they were picked drop out here, so their slots free up for new picks
+  const onDisk = new Set(pics.map((it) => it.name));
+  const kept = S.prep.bases.filter((p) => onDisk.has(p.split(/[\\/]/).pop()));
+  if (kept.length !== S.prep.bases.length) { S.prep.bases = kept; lookBasesShow(); }
   host.replaceChildren(el("div", {class: "field-hint look-pick-hint", text: "Click the 3 pictures that best show the face you're training."}),
     ...pics.map((it) => el("button", {class: "look-tile pick" + (S.prep.bases.includes(it.path) ? " chosen" : ""),
       title: it.name, onclick: (e) => {
