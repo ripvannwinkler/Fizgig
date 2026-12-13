@@ -1180,9 +1180,9 @@ def _state_flags(st):
         flags.append("--save_state_on_train_end")
     if flags:
         try:
-            keep_n = max(1, int(str(st.get("KEEP_LAST_N_STATES", 2)).strip()))
+            keep_n = max(1, int(str(st.get("KEEP_LAST_N_STATES", 10)).strip()))
         except (TypeError, ValueError):
-            keep_n = 2
+            keep_n = 10
         flags += ["--keep_last_n_states", str(keep_n)]
     return flags
 
