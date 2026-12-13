@@ -3916,6 +3916,25 @@ async function loadRuns() {
           if (!(n > cp.done)) { alertRow.textContent = `More than ${cp.done}, please.`; return; }
           contGo(String(n));
         }}),
+        // The escape hatch from same-run continuation: the run's settings go into the form with the state already in
+        // Resume Training, so the learning rate (and the epoch target) can change before Start. State saves only —
+        // an ft checkpoint carries on through Continue itself
+        ...(cp.kind === "state" ? [el("button", {class: "btn btn-sm", text: "Resume Paused",
+          title: "Loads this run's settings into the form with the Resume Training box holding its newest save " +
+            `(${cp.unit} ${cp.done}): change the learning rate or the epoch target, then Start`,
+          onclick: async () => {
+            try {
+              await loadIntoForm(await api("/api/runs/settings", {id: run.id}));
+              const name = await renameForNew(run.lora);  // a new run, under the next free name, not over that one
+              S.values.RESUME_TRAINING = cp.path;         // renameForNew clears it: fill it back with the save
+              syncInputs(["RESUME_TRAINING"]);
+              startResumeNote(false);
+              saveState();
+              contBox.style.display = "none";
+              $("runStatus").textContent = `${name} is set up to carry on from ${cp.unit} ${cp.done}: ` +
+                "change what you like — the learning rate is yours — then Start.";
+            } catch (e) { alertRow.textContent = e.message; }
+          }})] : []),
         el("button", {class: "btn btn-sm", text: "Cancel", onclick: () => { contBox.style.display = "none"; }}));
       contBox.style.display = "";
     };
