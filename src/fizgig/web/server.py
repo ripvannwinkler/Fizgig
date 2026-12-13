@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from fizgig.dataset.masks import is_mask_file, mask_for_stem
-from fizgig.families import form, launch
+from fizgig.families import checks, form, launch
 from fizgig.families.registry import get as get_family, training_families
 from fizgig.web import captions, history, oom
 from fizgig.web import queue as webqueue
@@ -4304,6 +4304,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(p, attachment=False, keep=bool((qs.get("v") or [""])[0]))
         if path == "/api/checkpoints":
             return self._checkpoints((qs.get("dir") or [""])[0], (qs.get("run") or [""])[0])
+        if path == "/api/states":
+            return self._states((qs.get("dir") or [""])[0], (qs.get("name") or [""])[0])
         if path == "/api/outputs":
             return self.json(list_outputs(fizgig_only=(qs.get("all") or ["0"])[0] != "1"))
         if path == "/api/outputs/previews":
@@ -4509,6 +4511,37 @@ class Handler(BaseHTTPRequestHandler):
         for it in out:
             it["starred"] = it["name"] in starred
         return self.json({"items": out, "others": others})
+
+    def _states(self, folder, name=""):
+        """The folder's resumable saved states, newest first: the -NNNNNN-state folders a run carries on from - the
+        same folders Resume Training names, passing the same check checks.py gives it (a half-written save is not
+        one). With name: only that run's, as run_outputs lists only its own."""
+        try:
+            entries = [e for e in os.scandir(folder) if e.is_dir()]
+        except OSError:
+            return self.json({"items": []})
+        items = []
+        for e in entries:
+            m = re.fullmatch(r"(.+?)(?:-(\d{6}))?-state", e.name)
+            if not m or (name and m.group(1) != name) or not checks._is_state(e.path):
+                continue
+            try:
+                size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(e.path) for f in fs)
+                time_ = e.stat().st_mtime
+            except OSError:
+                continue
+            it = {"name": e.name, "path": e.path, "epoch": int(m.group(2)) if m.group(2) else None,
+                  "size": size, "time": time_}
+            try:                                    # the commit marker's own record: which step it stopped at
+                with open(os.path.join(e.path, "training_state.json")) as f:
+                    meta = json.load(f)
+                it["step"] = meta.get("global_step")
+                it["lr"] = meta.get("learning_rate")
+            except (OSError, ValueError):
+                pass
+            items.append(it)
+        items.sort(key=lambda it: (it["epoch"] is None, -(it["epoch"] or 0), -it["time"]))
+        return self.json({"items": items})
 
     def _captions(self, folder, ext, family=""):
         from fizgig.dataset import detail_crops

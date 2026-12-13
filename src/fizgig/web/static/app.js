@@ -904,6 +904,60 @@ function startResumeNote(live) {
       S.values.RESUME_TRAINING = ""; syncInputs(["RESUME_TRAINING"]); saveStateSoon(); startResumeNote(false); }}));
 }
 
+// ---- rewind: carry a job on from an earlier saved state --------------------------------------------------
+// The job page's button and a run's cards in Runs & outputs open this one picker: it lists the folder's saved
+// states (GET /api/states) and picking one fills the Resume Training box - startResumeNote says so by Start -
+// so nothing starts until Start is pressed. The Keep-last-N row is here as well: the trainer deletes older
+// saved states after each new one, so that number decides how far back the next run can be rewound.
+function pickResumeSave(path) {
+  S.values.RESUME_TRAINING = path;               // the fill the run card's "Resume Paused" button uses
+  syncInputs(["RESUME_TRAINING"]);
+  startResumeNote(false);
+  saveState();
+}
+
+async function resumeStates(dir, name) {
+  const q = `dir=${encodeURIComponent(dir || "")}` + (name ? `&name=${encodeURIComponent(name)}` : "");
+  return ((await api("/api/states?" + q)).items) || [];
+}
+
+const resumeSize = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : (b / 2 ** 20).toFixed(0) + " MB";
+const resumeBasename = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+
+// ctx: {dir: the output folder, name: filter to one run's states (optional), warn: a line about the form's
+// settings, onPicked: (path, item) once a save is chosen - the caller closes its own box}
+async function resumePicker(host, ctx) {
+  host.textContent = "Looking for saved states…";
+  const close = () => { host.style.display = "none"; host.replaceChildren(); };
+  const keep = el("input", {type: "number", min: "1", step: "1", class: "w-num",
+    value: String(S.values.KEEP_LAST_N_STATES ?? ""),
+    title: "The trainer keeps the newest N saved states and deletes older ones after each save",
+    oninput: () => { S.values.KEEP_LAST_N_STATES = keep.value; syncInputs(["KEEP_LAST_N_STATES"]); saveStateSoon(); }});
+  const row = (it) => el("div", {class: "checkpoint-row"},
+    el("span", {class: "checkpoint-name", text: it.epoch ? `epoch ${it.epoch}` : "a saved state", title: it.name}),
+    el("span", {class: "field-hint", text: [it.name, it.step ? `step ${it.step}` : "", resumeSize(it.size),
+      it.time ? new Date(it.time * 1000).toLocaleString() : ""].filter(Boolean).join(" · ")}),
+    el("button", {class: "btn btn-sm btn-primary", text: "Carry on from here",
+      title: "Puts this save in the Resume Training box: Start continues the run from it (check the settings first)",
+      onclick: () => { pickResumeSave(it.path); if (ctx.onPicked) ctx.onPicked(it.path, it); }}));
+  const render = (list, note) => host.replaceChildren(
+    el("div", {class: "field-hint", text: ctx.dir ? `Saved states in ${ctx.dir}${note ? ` — ${note}` : ""}` :
+      "Set the LoRA output directory first: saved states live in it."}),
+    ...(list.length ? list.map(row) : [el("div", {class: "field-hint", text: "Nothing saved here yet. States appear when a run pauses or saves at a checkpoint (Save state is on by default), and the trainer keeps only the newest few (the row below)."})]),
+    ...(ctx.warn ? [el("div", {class: "field-hint", text: ctx.warn})] : []),
+    el("div", {class: "field-row"}, el("span", {class: "field-label", text: "Keep last N states"}), keep,
+      el("span", {class: "field-hint", text: "Saved states are big (a LoRA plus its optimizer). After each save the trainer deletes older ones, keeping the newest N (10 when this is empty). Raise it before a run so more of its history stays rewindable."})),
+    el("div", {class: "field-row"}, el("button", {class: "btn btn-sm", text: "Close", onclick: close})));
+  let items;
+  try { items = await resumeStates(ctx.dir, ctx.name); }
+  catch (e) { render([], e.message); return; }
+  if (!items.length && ctx.name && ctx.dir) {     // that run's own saves are gone: the folder's others still carry on
+    const others = await resumeStates(ctx.dir, "").catch(() => []);
+    if (others.length) { render(others, `nothing under ${ctx.name}: another run's saves, from a name that changed`); return; }
+  }
+  render(items);
+}
+
 function onValue(r, val) {
   const prev = S.values[r.key];
   S.values[r.key] = val;
@@ -3951,6 +4005,23 @@ async function loadRuns() {
       }}) : null;
     const contHint = cp ? el("span", {class: "field-hint",
       text: `Saved at ${cp.unit} ${cp.done}${cp.of ? " of " + cp.of : ""}`}) : null;
+    // Rewind: carry this run on from an earlier saved state - the picker fills the Resume Training box and Start
+    // on the Training tab does the rest (the form keeps the settings it has: compare them before starting)
+    const rewindBox = el("div", {class: "run-move", style: "display:none"});
+    const rewind = el("button", {class: "btn btn-sm", text: "Rewind…",
+      title: "Pick an earlier saved state for this run to carry on from: it fills the Resume Training box on the Training tab, and Start continues from there (nothing starts by itself)",
+      onclick: () => {
+        if (rewindBox.style.display !== "none") { rewindBox.style.display = "none"; return; }
+        rewindBox.style.display = "";
+        const cur = String(S.values.LORA_NAME || "").trim();
+        resumePicker(rewindBox, {dir: run.output_dir || "", name: run.lora || "",
+          warn: cur && cur !== run.lora ?
+            `The Training tab holds ${cur}'s settings right now: this save continues ${run.lora || "this run"}, so compare the settings (its Optimizer Type especially) before starting.` : "",
+          onPicked: (path, it) => {
+            rewindBox.style.display = "none";
+            alertRow.textContent = `Set to carry on from ${it && it.epoch ? `epoch ${it.epoch}` : resumeBasename(path)} on the Training tab: Start does the rest.`;
+          }});
+      }});
     // Delete run: says what goes first (checkpoints, saved states, previews - never the training folder), then deletes
     const delBox = el("div", {class: "run-delete", style: "display:none"});
     const del = el("button", {class: "btn btn-sm btn-danger", text: "Delete run…", onclick: async () => {
@@ -4061,7 +4132,7 @@ async function loadRuns() {
         `${new Date(run.started_at * 1000).toLocaleString()} · ${dur(run.started_at, run.ended_at)}`, figs]
         .filter(Boolean).join("  ·  ")}),
       lossChart(run.curve),
-      el("div", {class: "field-row"}, cont, contHint, showFiles, lgBtn, ilBtn, tmBtn, notesBtn, again, del), contBox, delBox,
+      el("div", {class: "field-row"}, cont, contHint, showFiles, rewind, lgBtn, ilBtn, tmBtn, notesBtn, again, del), contBox, rewindBox, delBox,
       alertRow, notesBox, files,
       lgBox, ilBox, tmBox));
   }
@@ -5866,6 +5937,23 @@ async function runFiles(run) {
     it.kind === "finetune" ? null : studioButton(it.path, run.family),
     el("a", {class: "btn btn-sm btn-primary", download: it.name, text: "Download",
       href: `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`})))));
+  // the run's saved states: each one can carry the run on (the button fills the Resume Training box, Start does the rest)
+  try {
+    const st = ((await api(`/api/states?dir=${encodeURIComponent(run.output_dir || "")}&name=${encodeURIComponent(run.lora || "")}`)).items) || [];
+    if (st.length) {
+      const say = el("span", {class: "field-hint"});
+      out.push(el("div", {},
+        el("div", {class: "field-hint", text: "Saved states: each one can carry this run on from where it stopped."}),
+        el("div", {class: "checkpoint-list"}, st.map((it) => el("div", {class: "checkpoint-row"},
+          el("span", {class: "checkpoint-name", text: it.name}),
+          el("span", {class: "field-hint", text: `${it.epoch ? "epoch " + it.epoch + " · " : ""}${size(it.size)}`}),
+          el("button", {class: "btn btn-sm", text: "Carry on from here",
+            title: "Fills the Resume Training box: Start on the Training tab continues this run from that state",
+            onclick: () => { pickResumeSave(it.path);
+              say.textContent = `Set: ${it.name} is in the Resume Training box — Start on the Training tab carries on from it.`; }})))),
+        say));
+    }
+  } catch (e) { /* states are a bonus here: no listing, no section */ }
   if (!out.length) out.push(el("div", {class: "field-hint", text: "Nothing saved by this run in " + run.output_dir + "."}));
   return out;
 }
@@ -13913,6 +14001,18 @@ function wire() {
       .catch((e) => showProblems([`Stop didn't reach the server: ${e.message}`])).finally(pollRun);
   });
   $("btnResume").addEventListener("click", resumeClick);
+  $("btnResumePick").addEventListener("click", () => {
+    const box = $("resumePickBox");
+    if (box.style.display !== "none") { box.style.display = "none"; return; }
+    box.style.display = "";
+    resumePicker(box, {
+      dir: String(S.values.LORA_OUTPUT_DIR || "").trim() || String((S.run || {}).output_dir || ""),
+      name: String(S.values.LORA_NAME || "").trim(),
+      onPicked: (path, it) => {
+        box.style.display = "none";
+        $("runStatus").textContent = `Set to carry on from ${it && it.epoch ? `epoch ${it.epoch}` : resumeBasename(path)}: check the settings, then Start.`;
+      }});
+  });
   $("btnMove").addEventListener("click", () => { if (S.moveOpen) { S.moveOpen = false; pollRun(); } else moveOpen(); });
   const now = (what, say) => api("/api/run/now", {what}).then(() => { $("runNowSay").textContent = say; })
     .catch((e) => { $("runNowSay").textContent = e.message; });
