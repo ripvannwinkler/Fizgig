@@ -3727,8 +3727,9 @@ async function loadCheckpoints() {
       ckptName(it),
       el("span", {class: "field-hint", text: `${it.kind === "finetune" ? "Fine-tune (whole model)" : "LoRA"} · ` +
         `${size(it.size)} · ${new Date(it.time * 1000).toLocaleString()}`}),
-      it.kind === "finetune" ? null : studioButton(it.path, S.fam && S.fam.key),
-      el("a", {class: "btn btn-sm btn-primary", href, download: it.name, text: "Download"})));
+      el("span", {class: "row-actions"},
+        it.kind === "finetune" ? null : studioButton(it.path, S.fam && S.fam.key),
+        el("a", {class: "btn btn-sm btn-primary", href, download: it.name, text: "Download"}))));
   }
   const others = S.ckptAll ? r.items.length - mine.length : (r.others || 0);   // filtered by run: the server counts the rest
   $("checkpointsInfo").replaceChildren(
@@ -5934,9 +5935,10 @@ async function runFiles(run) {
   if (ckpts.length) out.push(el("div", {class: "checkpoint-list"}, ckpts.map((it) => el("div", {class: "checkpoint-row"},
     ckptName(it),
     el("span", {class: "field-hint", text: `${it.kind === "finetune" ? "Fine-tune" : "LoRA"} · ${size(it.size)}`}),
-    it.kind === "finetune" ? null : studioButton(it.path, run.family),
-    el("a", {class: "btn btn-sm btn-primary", download: it.name, text: "Download",
-      href: `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`})))));
+    el("span", {class: "row-actions"},
+      it.kind === "finetune" ? null : studioButton(it.path, run.family),
+      el("a", {class: "btn btn-sm btn-primary", download: it.name, text: "Download",
+        href: `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`}))))));
   // the run's saved states: each one can carry the run on (the button fills the Resume Training box, Start does the rest)
   try {
     const st = ((await api(`/api/states?dir=${encodeURIComponent(run.output_dir || "")}&name=${encodeURIComponent(run.lora || "")}`)).items) || [];

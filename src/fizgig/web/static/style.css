@@ -1365,6 +1365,8 @@ input[type="range"] {
 .checkpoint-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
   padding: 4px 8px; background: var(--bg-inset); border: 1px solid var(--border); }
 .checkpoint-name { word-break: break-all; }
+/* Studio + Download grouped into one grid item: a LoRA row stays name | meta | actions on a single row */
+.checkpoint-row > .row-actions { display: flex; gap: 8px; align-items: center; }
 
 /* Preferences: Download models for me */
 .fetch-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
