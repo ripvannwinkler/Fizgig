@@ -3972,22 +3972,28 @@ async function loadRuns() {
           contGo(String(n));
         }}),
         // The escape hatch from same-run continuation: the run's settings go into the form with the state already in
-        // Resume Training, so the learning rate (and the epoch target) can change before Start. State saves only —
-        // an ft checkpoint carries on through Continue itself
+        // Resume Training and the Train-to number carried over as its target — the run's own settings hold the old
+        // one, already trained to it, so Start would do nothing — and the learning rate and the target can change
+        // before Start. State saves only — an ft checkpoint carries on through Continue itself
         ...(cp.kind === "state" ? [el("button", {class: "btn btn-sm", text: "Resume Paused",
           title: "Loads this run's settings into the form with the Resume Training box holding its newest save " +
-            `(${cp.unit} ${cp.done}): change the learning rate or the epoch target, then Start`,
+            `(${cp.unit} ${cp.done}) and the Train-to number as its target: change the learning rate or the target, ` +
+            "then Start",
           onclick: async () => {
             try {
               await loadIntoForm(await api("/api/runs/settings", {id: run.id}));
               const name = await renameForNew(run.lora);  // a new run, under the next free name, not over that one
               S.values.RESUME_TRAINING = cp.path;         // renameForNew clears it: fill it back with the save
-              syncInputs(["RESUME_TRAINING"]);
+              const n = parseInt(box.value, 10);         // the Train-to number becomes the form's target: the run's
+              const sync = ["RESUME_TRAINING"];          // own settings hold the old one, already trained to
+              if (n > cp.done) { S.values[cp.key] = String(n); sync.push(cp.key); }
+              syncInputs(sync);
               startResumeNote(false);
               saveState();
               contBox.style.display = "none";
-              $("runStatus").textContent = `${name} is set up to carry on from ${cp.unit} ${cp.done}: ` +
-                "change what you like — the learning rate is yours — then Start.";
+              $("runStatus").textContent = `${name} is set up to carry on from ${cp.unit} ${cp.done}` +
+                (n > cp.done ? ` to ${cp.unit} ${n}` : "") +
+                ": change what you like — the learning rate is yours — then Start.";
             } catch (e) { alertRow.textContent = e.message; }
           }})] : []),
         el("button", {class: "btn btn-sm", text: "Cancel", onclick: () => { contBox.style.display = "none"; }}));
