@@ -2116,7 +2116,7 @@ const RESUME_KEYS = ["SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_HEI
   "FAMILY_TURBO_STRENGTH", "FAMILY_TURBO_ON", "SAMPLE_CHECKPOINT", "BLOCKS_SWAP", "FAMILY_PREVIEW_LOOK",
   "SAMPLE_EVERY_N_EPOCHS", "SAMPLE_LATER", "SAMPLE_UNTIL_EPOCH", "SAMPLE_EVERY_AFTER",
   "SAVE_EVERY_N_EPOCHS", "SAVE_LATER", "SAVE_UNTIL_EPOCH", "SAVE_EVERY_AFTER",
-  "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX"];
+  "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX", "MAX_TRAIN_EPOCHS", "FAMILY_FT_ROTATIONS"];
 
 // while this model's run is paused, the rows Resume uses are marked "Applies on Resume"
 function resumeMarks() {
@@ -2129,7 +2129,7 @@ function resumeMarks() {
 async function resumeClick() {
   const r = S.run || {}, was = r.values || {}, box = $("resumeChoice");
   // the previews as the Samples tab has them now (prompts, seed, size, steps, CFG, Turbo strength, the preview
-  // checkpoint tick), block swap, the save schedule and the learning rate go with the resume
+  // checkpoint tick), block swap, the save schedule, the learning rate and the training length go with the resume
   const samples = r.family === S.family ? Object.fromEntries(RESUME_KEYS
     .filter((k) => k in S.values).map((k) => [k, S.values[k]])) : {};
   const diff = r.family === S.family ? Object.keys(SIZE_KEYS).filter((k) => S.values[k] !== undefined &&
@@ -3186,7 +3186,7 @@ function jobPillShow() {
   const say = c.kind === "run" ? (c.ended ? `${c.lora} is finished` + (c.next ? `, and ${c.next} is training now.` : ".") +
       " These tabs still show it until you change tab or switch with the pill."
       : paused() ? `Showing the paused run: ${c.lora}. Change here what Resume should take up: the previews, the size, ` +
-        "block swap, the save schedule and the learning rate go with the resume."
+        "block swap, the save schedule, the learning rate and the training length go with the resume."
       : `Showing the run training now: ${c.lora}. Its training settings can be looked at, not changed; a change on ` +
         "the Samples tab goes to its next previews.") :
     c.kind === "queue" ? `Showing queued run ${c.n}: ${c.lora}. Changes are kept with Save to queue.` : "";
