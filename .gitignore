@@ -2,6 +2,9 @@
 CLAUDE.md
 .cursor/
 
+# Agent task state (local only)
+.pi/tasks/
+
 # Virtual environment
 venv/
 

@@ -237,8 +237,9 @@ def embed_face_box(path, embedder=None):
 
 def look_status():
     with _lock:
-        scores = dict(_look["scores"])
-        base = list(_look["baselines"])
+        # pictures deleted since the scan drop out here, so a stale list can't wedge the filter's slots
+        scores = {p: s for p, s in _look["scores"].items() if os.path.isfile(p)}
+        base = [b for b in _look["baselines"] if os.path.isfile(b)]
         state, err, prog, folder = _look["state"], _look["error"], list(_look["progress"]), _look["folder"]
         thr, emb_label, decision = _look["thresholds"], _look["embedder"], _look["decision"]
     floor = (thr or prep.ADAFACE)["floor"]
@@ -262,7 +263,7 @@ def look_scan(folder, baselines):
         raise ValueError("Face detection isn't installed on this machine: run install_fizgig.py to add it.")
     base = [os.path.normpath(b) for b in baselines or []]
     if len(base) != 3 or not all(os.path.isfile(b) for b in base):
-        raise ValueError("Pick exactly 3 baseline pictures.")
+        raise ValueError("Pick exactly 3 baseline pictures that are still in the folder.")
     files = prep.look_files(folder)
     if not files:
         raise ValueError("No pictures in the training folder.")

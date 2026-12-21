@@ -359,6 +359,13 @@ body {
   box-shadow: 0 0 22px color-mix(in srgb, var(--special) 10%, transparent);
 }
 .section-card.news-card > .card-title { color: var(--special-light); display: flex; align-items: center; gap: 8px; }
+/* the title is the fold: a native <details>, so a click, Enter and Space all open and close it */
+.section-card.news-card > summary { list-style: none; cursor: pointer; border-radius: 12px 12px 0 0; }
+.section-card.news-card > summary::-webkit-details-marker { display: none; }
+.section-card.news-card > summary:hover { background: color-mix(in srgb, var(--special-light) 10%, transparent); }
+.section-card.news-card > summary::after { content: "▾"; margin-left: auto; color: var(--special-soft); font-size: 10pt; }
+.section-card.news-card:not([open]) > summary::after { content: "▸"; }
+.section-card.news-card:not([open]) > .card-title { padding-bottom: 14px; }
 .section-card.news-card > .card-title::before {
   content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--special-text); box-shadow: 0 0 8px var(--special-text);
 }
@@ -857,6 +864,10 @@ input[type="range"] {
   padding: 10px;
   height: 240px;
   overflow-y: auto;
+  /* a log scrolls itself and nothing else: at its end a wheel or key gives up rather than carrying on into the
+     page, and the page never anchors its scroll on the lines streaming in */
+  overscroll-behavior: contain;
+  overflow-anchor: none;
   white-space: pre-wrap;
   word-break: break-all;
   line-height: 1.4;
@@ -1354,6 +1365,8 @@ input[type="range"] {
 .checkpoint-row { display: grid; grid-template-columns: 1fr auto auto; gap: 12px; align-items: center;
   padding: 4px 8px; background: var(--bg-inset); border: 1px solid var(--border); }
 .checkpoint-name { word-break: break-all; }
+/* Studio + Download grouped into one grid item: a LoRA row stays name | meta | actions on a single row */
+.checkpoint-row > .row-actions { display: flex; gap: 8px; align-items: center; }
 
 /* Preferences: Download models for me */
 .fetch-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--border); }
@@ -3322,3 +3335,6 @@ label[title]:has(.tip-mark) { cursor: help; }
 /* the logs resize by dragging; app.js remembers the height */
 .console-terminal { resize: vertical; overflow: auto; min-height: 120px; max-height: none; flex-shrink: 0; }
 .console-terminal:empty { height: 0 !important; min-height: 0; resize: none; }
+/* a log is never taller than the window reading it, however tall it was dragged: one taller than the screen could
+   only be followed by moving the page */
+#console, #capLog, #pfLog { max-height: min(70vh, 420px); }

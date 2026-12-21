@@ -32,7 +32,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlparse
 
 from fizgig.dataset.masks import is_mask_file, mask_for_stem
-from fizgig.families import form, launch
+from fizgig.families import checks, form, launch
 from fizgig.families.registry import get as get_family, training_families
 from fizgig.web import captions, history, oom
 from fizgig.web import queue as webqueue
@@ -1298,8 +1298,8 @@ def _plan(family_key, values, image_folder, resume="", ft_continue=None, models=
 
 _SIZE_KEYS = ("DATASET_MEGAPIXELS", "CLIP_MEGAPIXELS")
 # the settings a Resume takes from the form as it is now: the Samples tab's, block swap (memory only, the results
-# are the same), the save schedule (when checkpoints are written) and the learning rate (the run trains on at the
-# new one, logged); the rest trains on as it was
+# are the same), the save schedule (when checkpoints are written), the learning rate (the run trains on at the
+# new one, logged), and the training length (Max Epochs or fine-tune Rotations); the rest trains on as it was
 _RESUME_SAMPLE_KEYS = ("SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_HEIGHT", "SAMPLE_STEPS",
                        "SAMPLE_CFG_SCALE", "FAMILY_TURBO_STRENGTH", "FAMILY_TURBO_ON", "SAMPLE_CHECKPOINT",
                        "FAMILY_TURBO_STEPS", "FAMILY_TURBO_PACE",                          # H3's Turbo row
@@ -1307,7 +1307,21 @@ _RESUME_SAMPLE_KEYS = ("SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_H
                        "FAMILY_PREVIEW_LOOK",                                              # + the SFT look tick
                        "SAMPLE_EVERY_N_EPOCHS", "SAMPLE_LATER", "SAMPLE_UNTIL_EPOCH", "SAMPLE_EVERY_AFTER",
                        "BLOCKS_SWAP", "SAVE_EVERY_N_EPOCHS", "SAVE_LATER", "SAVE_UNTIL_EPOCH", "SAVE_EVERY_AFTER",
-                       "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX")
+                       "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX",
+                       "MAX_TRAIN_EPOCHS", "FAMILY_FT_ROTATIONS")
+
+
+def _resume_values(values, body):
+    """The paused run's settings with the form's selected Resume changes, including its new training length."""
+    values = dict(values or {})
+    for k in _SIZE_KEYS:                     # Resume at the size the form has now: caches again first
+        if str(body.get(k) or "").strip():
+            values[k] = str(body[k]).strip()
+    samples = body.get("samples") if isinstance(body.get("samples"), dict) else {}
+    for k in _RESUME_SAMPLE_KEYS:
+        if k in samples and samples[k] is not None and str(samples[k]).strip() != "":
+            values[k] = samples[k]
+    return values
 
 
 # a prompt slider's live prompts: the request the web UI writes, and what the trainer took (fizgig.families.train's
@@ -4304,6 +4318,8 @@ class Handler(BaseHTTPRequestHandler):
             return self._stream(p, attachment=False, keep=bool((qs.get("v") or [""])[0]))
         if path == "/api/checkpoints":
             return self._checkpoints((qs.get("dir") or [""])[0], (qs.get("run") or [""])[0])
+        if path == "/api/states":
+            return self._states((qs.get("dir") or [""])[0], (qs.get("name") or [""])[0])
         if path == "/api/outputs":
             return self.json(list_outputs(fizgig_only=(qs.get("all") or ["0"])[0] != "1"))
         if path == "/api/outputs/previews":
@@ -4509,6 +4525,37 @@ class Handler(BaseHTTPRequestHandler):
         for it in out:
             it["starred"] = it["name"] in starred
         return self.json({"items": out, "others": others})
+
+    def _states(self, folder, name=""):
+        """The folder's resumable saved states, newest first: the -NNNNNN-state folders a run carries on from - the
+        same folders Resume Training names, passing the same check checks.py gives it (a half-written save is not
+        one). With name: only that run's, as run_outputs lists only its own."""
+        try:
+            entries = [e for e in os.scandir(folder) if e.is_dir()]
+        except OSError:
+            return self.json({"items": []})
+        items = []
+        for e in entries:
+            m = re.fullmatch(r"(.+?)(?:-(\d{6}))?-state", e.name)
+            if not m or (name and m.group(1) != name) or not checks._is_state(e.path):
+                continue
+            try:
+                size = sum(os.path.getsize(os.path.join(r, f)) for r, _, fs in os.walk(e.path) for f in fs)
+                time_ = e.stat().st_mtime
+            except OSError:
+                continue
+            it = {"name": e.name, "path": e.path, "epoch": int(m.group(2)) if m.group(2) else None,
+                  "size": size, "time": time_}
+            try:                                    # the commit marker's own record: which step it stopped at
+                with open(os.path.join(e.path, "training_state.json")) as f:
+                    meta = json.load(f)
+                it["step"] = meta.get("global_step")
+                it["lr"] = meta.get("learning_rate")
+            except (OSError, ValueError):
+                pass
+            items.append(it)
+        items.sort(key=lambda it: (it["epoch"] is None, -(it["epoch"] or 0), -it["time"]))
+        return self.json({"items": items})
 
     def _captions(self, folder, ext, family=""):
         from fizgig.dataset import detail_crops
@@ -5063,14 +5110,7 @@ class Handler(BaseHTTPRequestHandler):
                                                      "resume_mode")}
                 if last["state"] != "paused" or not last["resume"]:
                     return self.json({"error": "No paused run to resume."}, 400)
-                last["values"] = dict(last["values"] or {})
-                for k in _SIZE_KEYS:                     # Resume at the size the form has now: caches again first
-                    if str(b.get(k) or "").strip():
-                        last["values"][k] = str(b[k]).strip()
-                samples = b.get("samples") if isinstance(b.get("samples"), dict) else {}
-                for k in _RESUME_SAMPLE_KEYS:            # the previews as the Samples tab has them now
-                    if k in samples and samples[k] is not None and str(samples[k]).strip() != "":
-                        last["values"][k] = samples[k]
+                last["values"] = _resume_values(last["values"], b)
                 if last["resume_mode"] == "ft":
                     if not os.path.isfile(last["resume"]):
                         return self.json({"error": "The paused fine-tune's checkpoint isn't there any more: "

@@ -904,6 +904,60 @@ function startResumeNote(live) {
       S.values.RESUME_TRAINING = ""; syncInputs(["RESUME_TRAINING"]); saveStateSoon(); startResumeNote(false); }}));
 }
 
+// ---- rewind: carry a job on from an earlier saved state --------------------------------------------------
+// The job page's button and a run's cards in Runs & outputs open this one picker: it lists the folder's saved
+// states (GET /api/states) and picking one fills the Resume Training box - startResumeNote says so by Start -
+// so nothing starts until Start is pressed. The Keep-last-N row is here as well: the trainer deletes older
+// saved states after each new one, so that number decides how far back the next run can be rewound.
+function pickResumeSave(path) {
+  S.values.RESUME_TRAINING = path;               // the fill the run card's "Resume Paused" button uses
+  syncInputs(["RESUME_TRAINING"]);
+  startResumeNote(false);
+  saveState();
+}
+
+async function resumeStates(dir, name) {
+  const q = `dir=${encodeURIComponent(dir || "")}` + (name ? `&name=${encodeURIComponent(name)}` : "");
+  return ((await api("/api/states?" + q)).items) || [];
+}
+
+const resumeSize = (b) => b >= 2 ** 30 ? (b / 2 ** 30).toFixed(1) + " GB" : (b / 2 ** 20).toFixed(0) + " MB";
+const resumeBasename = (p) => String(p || "").replace(/[\\/]+$/, "").split(/[\\/]/).pop();
+
+// ctx: {dir: the output folder, name: filter to one run's states (optional), warn: a line about the form's
+// settings, onPicked: (path, item) once a save is chosen - the caller closes its own box}
+async function resumePicker(host, ctx) {
+  host.textContent = "Looking for saved states…";
+  const close = () => { host.style.display = "none"; host.replaceChildren(); };
+  const keep = el("input", {type: "number", min: "1", step: "1", class: "w-num",
+    value: String(S.values.KEEP_LAST_N_STATES ?? ""),
+    title: "The trainer keeps the newest N saved states and deletes older ones after each save",
+    oninput: () => { S.values.KEEP_LAST_N_STATES = keep.value; syncInputs(["KEEP_LAST_N_STATES"]); saveStateSoon(); }});
+  const row = (it) => el("div", {class: "checkpoint-row"},
+    el("span", {class: "checkpoint-name", text: it.epoch ? `epoch ${it.epoch}` : "a saved state", title: it.name}),
+    el("span", {class: "field-hint", text: [it.name, it.step ? `step ${it.step}` : "", resumeSize(it.size),
+      it.time ? new Date(it.time * 1000).toLocaleString() : ""].filter(Boolean).join(" · ")}),
+    el("button", {class: "btn btn-sm btn-primary", text: "Carry on from here",
+      title: "Puts this save in the Resume Training box: Start continues the run from it (check the settings first)",
+      onclick: () => { pickResumeSave(it.path); if (ctx.onPicked) ctx.onPicked(it.path, it); }}));
+  const render = (list, note) => host.replaceChildren(
+    el("div", {class: "field-hint", text: ctx.dir ? `Saved states in ${ctx.dir}${note ? ` — ${note}` : ""}` :
+      "Set the LoRA output directory first: saved states live in it."}),
+    ...(list.length ? list.map(row) : [el("div", {class: "field-hint", text: "Nothing saved here yet. States appear when a run pauses or saves at a checkpoint (Save state is on by default), and the trainer keeps only the newest few (the row below)."})]),
+    ...(ctx.warn ? [el("div", {class: "field-hint", text: ctx.warn})] : []),
+    el("div", {class: "field-row"}, el("span", {class: "field-label", text: "Keep last N states"}), keep,
+      el("span", {class: "field-hint", text: "Saved states are big (a LoRA plus its optimizer). After each save the trainer deletes older ones, keeping the newest N (10 when this is empty). Raise it before a run so more of its history stays rewindable."})),
+    el("div", {class: "field-row"}, el("button", {class: "btn btn-sm", text: "Close", onclick: close})));
+  let items;
+  try { items = await resumeStates(ctx.dir, ctx.name); }
+  catch (e) { render([], e.message); return; }
+  if (!items.length && ctx.name && ctx.dir) {     // that run's own saves are gone: the folder's others still carry on
+    const others = await resumeStates(ctx.dir, "").catch(() => []);
+    if (others.length) { render(others, `nothing under ${ctx.name}: another run's saves, from a name that changed`); return; }
+  }
+  render(items);
+}
+
 function onValue(r, val) {
   const prev = S.values[r.key];
   S.values[r.key] = val;
@@ -2062,7 +2116,7 @@ const RESUME_KEYS = ["SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_HEI
   "FAMILY_TURBO_STRENGTH", "FAMILY_TURBO_ON", "SAMPLE_CHECKPOINT", "BLOCKS_SWAP", "FAMILY_PREVIEW_LOOK",
   "SAMPLE_EVERY_N_EPOCHS", "SAMPLE_LATER", "SAMPLE_UNTIL_EPOCH", "SAMPLE_EVERY_AFTER",
   "SAVE_EVERY_N_EPOCHS", "SAVE_LATER", "SAVE_UNTIL_EPOCH", "SAVE_EVERY_AFTER",
-  "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX"];
+  "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX", "MAX_TRAIN_EPOCHS", "FAMILY_FT_ROTATIONS"];
 
 // while this model's run is paused, the rows Resume uses are marked "Applies on Resume"
 function resumeMarks() {
@@ -2075,7 +2129,7 @@ function resumeMarks() {
 async function resumeClick() {
   const r = S.run || {}, was = r.values || {}, box = $("resumeChoice");
   // the previews as the Samples tab has them now (prompts, seed, size, steps, CFG, Turbo strength, the preview
-  // checkpoint tick), block swap, the save schedule and the learning rate go with the resume
+  // checkpoint tick), block swap, the save schedule, the learning rate and the training length go with the resume
   const samples = r.family === S.family ? Object.fromEntries(RESUME_KEYS
     .filter((k) => k in S.values).map((k) => [k, S.values[k]])) : {};
   const diff = r.family === S.family ? Object.keys(SIZE_KEYS).filter((k) => S.values[k] !== undefined &&
@@ -2476,6 +2530,48 @@ function selTouches(node) {
   return !!sel && !sel.isCollapsed && sel.rangeCount > 0 && sel.containsNode(node, true);
 }
 
+// a log follows its newest line while you are at its end, and stops the moment you scroll back. Its geometry is read
+// as we draw, not when the line arrived: a tab replaying the backlog lands at the bottom too, where reading the
+// scroll position of an empty console (0 of 0) used to say it was somewhere in the middle already
+const logStick = new WeakMap();
+function logWatch(log) {
+  if (logStick.has(log)) return;
+  logStick.set(log, {stick: true});
+  log.addEventListener("scroll", () => {
+    const st = logStick.get(log);
+    if (!st) return;
+    // a scroll we set off ourselves is not you scrolling: the browser delivers it after the next lines landed, by
+    // which time the log is past its end again, and reading that as a scroll back would stop the follow for good
+    if (st.expected !== undefined && Math.abs(log.scrollTop - st.expected) < 2) return;
+    st.expected = undefined;
+    st.stick = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
+  }, {passive: true});
+}
+
+// scrolling a log must never move the page around it: the pane and the window keep the place they had, whatever
+// caret, scroll anchor or gesture the write sets off
+function stayPut(run) {
+  const pane = document.querySelector(".notebook-pane");
+  const top = pane ? pane.scrollTop : 0, y = window.scrollY;
+  try { return run(); }
+  finally {
+    if (pane && pane.scrollTop !== top) pane.scrollTop = top;
+    if (window.scrollY !== y) window.scrollTo(0, y);
+  }
+}
+
+function logToEnd(log) {
+  logWatch(log);
+  const st = logStick.get(log);
+  if (log.scrollHeight <= log.clientHeight) { if (st) st.stick = true; return; }   // nothing to scroll: not scrolled up
+  if (st && !st.stick) return;                                                     // you scrolled back: leave it there
+  const end = log.scrollHeight - log.clientHeight;
+  if (Math.abs(log.scrollTop - end) >= 2) {
+    if (st) st.expected = end;   // the scroll event this sets off is ours, not yours
+    log.scrollTop = log.scrollHeight;
+  }
+}
+
 // the logs resize by dragging their corner (style.css); the height a log was dragged to comes back next time
 for (const id of ["console", "capLog"]) {
   const box = $(id), key = "fizgig.logHeight." + id;
@@ -2515,26 +2611,27 @@ function followLog() {
   };
   const write = () => {
     queued = false;
-    if (!held.length) { trim(); return; }   // a trim that waited on a selection
-    const atEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 30;
-    let cur = live();
-    if (selTouches(cur)) return;   // resumes on selectionchange
-    let tail = cur.nodeValue, done = "";
-    const put = () => { if (done) { out.insertBefore(document.createTextNode(done), cur); done = ""; } cur.nodeValue = tail; };
-    while (held.length) {
-      const line = held.shift();
-      if (line === "\u0000clear\n") { out.textContent = ""; cur = live(); tail = done = ""; continue; }   // a new run: its own log from here
-      const piece = line.split("\r").pop();
-      if (line.includes("\r") && !line.endsWith("\n")) tail = piece;   // keep only the bar's latest state
-      else {
-        const text = tail + piece, cut = text.lastIndexOf("\n") + 1;
-        if (cut) { done += text.slice(0, cut); tail = text.slice(cut); }
-        else tail = text;
+    stayPut(() => {
+      if (!held.length) { trim(); return; }   // a trim that waited on a selection
+      let cur = live();
+      if (selTouches(cur)) return;   // resumes on selectionchange
+      let tail = cur.nodeValue, done = "";
+      const put = () => { if (done) { out.insertBefore(document.createTextNode(done), cur); done = ""; } cur.nodeValue = tail; };
+      while (held.length) {
+        const line = held.shift();
+        if (line === "\u0000clear\n") { out.textContent = ""; cur = live(); tail = done = ""; continue; }   // a new run: its own log from here
+        const piece = line.split("\r").pop();
+        if (line.includes("\r") && !line.endsWith("\n")) tail = piece;   // keep only the bar's latest state
+        else {
+          const text = tail + piece, cut = text.lastIndexOf("\n") + 1;
+          if (cut) { done += text.slice(0, cut); tail = text.slice(cut); }
+          else tail = text;
+        }
       }
-    }
-    put();
-    trim();
-    if (atEnd) out.scrollTop = out.scrollHeight;
+      put();
+      trim();
+      logToEnd(out);
+    });
   };
   const queue = () => { if (!queued) { queued = true; setTimeout(write, 50); } };
   S.logQueue = queue;   // the newest stream's: a reconnect replaces it
@@ -3089,7 +3186,7 @@ function jobPillShow() {
   const say = c.kind === "run" ? (c.ended ? `${c.lora} is finished` + (c.next ? `, and ${c.next} is training now.` : ".") +
       " These tabs still show it until you change tab or switch with the pill."
       : paused() ? `Showing the paused run: ${c.lora}. Change here what Resume should take up: the previews, the size, ` +
-        "block swap, the save schedule and the learning rate go with the resume."
+        "block swap, the save schedule, the learning rate and the training length go with the resume."
       : `Showing the run training now: ${c.lora}. Its training settings can be looked at, not changed; a change on ` +
         "the Samples tab goes to its next previews.") :
     c.kind === "queue" ? `Showing queued run ${c.n}: ${c.lora}. Changes are kept with Save to queue.` : "";
@@ -3630,8 +3727,9 @@ async function loadCheckpoints() {
       ckptName(it),
       el("span", {class: "field-hint", text: `${it.kind === "finetune" ? "Fine-tune (whole model)" : "LoRA"} · ` +
         `${size(it.size)} · ${new Date(it.time * 1000).toLocaleString()}`}),
-      it.kind === "finetune" ? null : studioButton(it.path, S.fam && S.fam.key),
-      el("a", {class: "btn btn-sm btn-primary", href, download: it.name, text: "Download"})));
+      el("span", {class: "row-actions"},
+        it.kind === "finetune" ? null : studioButton(it.path, S.fam && S.fam.key),
+        el("a", {class: "btn btn-sm btn-primary", href, download: it.name, text: "Download"}))));
   }
   const others = S.ckptAll ? r.items.length - mine.length : (r.others || 0);   // filtered by run: the server counts the rest
   $("checkpointsInfo").replaceChildren(
@@ -3673,10 +3771,25 @@ function previewMode(m) {
 }
 
 // ---- Start tab: the News card (fizgig/web/news.py, newest first) ----------------------------------------------
+// The card is a <details>: its title folds the news away, and this browser remembers which way you left it.
+const NEWS_SHUT = "fizgig.newsShut";
+function newsFold() {
+  const card = $("newsCard");
+  if (card.dataset.fold) return;                      // once: a schema reload redraws the items, not the fold
+  card.dataset.fold = "1";
+  let shut = false;
+  try { shut = localStorage.getItem(NEWS_SHUT) === "1"; } catch (e) { /* private window: open */ }
+  card.open = !shut;
+  card.addEventListener("toggle", () => {
+    try { localStorage.setItem(NEWS_SHUT, card.open ? "0" : "1"); } catch (e) { /* not kept */ }
+  });
+}
+
 function newsCard() {
   const host = $("newsCard");
   const items = (S.schema.news || []).slice(0, 3);
   host.style.display = items.length ? "" : "none";
+  newsFold();
   const body = $("newsBody");
   body.innerHTML = "";
   for (const it of items) {
@@ -3858,6 +3971,31 @@ async function loadRuns() {
           if (!(n > cp.done)) { alertRow.textContent = `More than ${cp.done}, please.`; return; }
           contGo(String(n));
         }}),
+        // The escape hatch from same-run continuation: the run's settings go into the form with the state already in
+        // Resume Training and the Train-to number carried over as its target — the run's own settings hold the old
+        // one, already trained to it, so Start would do nothing — and the learning rate and the target can change
+        // before Start. State saves only — an ft checkpoint carries on through Continue itself
+        ...(cp.kind === "state" ? [el("button", {class: "btn btn-sm", text: "Resume Paused",
+          title: "Loads this run's settings into the form with the Resume Training box holding its newest save " +
+            `(${cp.unit} ${cp.done}) and the Train-to number as its target: change the learning rate or the target, ` +
+            "then Start",
+          onclick: async () => {
+            try {
+              await loadIntoForm(await api("/api/runs/settings", {id: run.id}));
+              const name = await renameForNew(run.lora);  // a new run, under the next free name, not over that one
+              S.values.RESUME_TRAINING = cp.path;         // renameForNew clears it: fill it back with the save
+              const n = parseInt(box.value, 10);         // the Train-to number becomes the form's target: the run's
+              const sync = ["RESUME_TRAINING"];          // own settings hold the old one, already trained to
+              if (n > cp.done) { S.values[cp.key] = String(n); sync.push(cp.key); }
+              syncInputs(sync);
+              startResumeNote(false);
+              saveState();
+              contBox.style.display = "none";
+              $("runStatus").textContent = `${name} is set up to carry on from ${cp.unit} ${cp.done}` +
+                (n > cp.done ? ` to ${cp.unit} ${n}` : "") +
+                ": change what you like — the learning rate is yours — then Start.";
+            } catch (e) { alertRow.textContent = e.message; }
+          }})] : []),
         el("button", {class: "btn btn-sm", text: "Cancel", onclick: () => { contBox.style.display = "none"; }}));
       contBox.style.display = "";
     };
@@ -3874,6 +4012,23 @@ async function loadRuns() {
       }}) : null;
     const contHint = cp ? el("span", {class: "field-hint",
       text: `Saved at ${cp.unit} ${cp.done}${cp.of ? " of " + cp.of : ""}`}) : null;
+    // Rewind: carry this run on from an earlier saved state - the picker fills the Resume Training box and Start
+    // on the Training tab does the rest (the form keeps the settings it has: compare them before starting)
+    const rewindBox = el("div", {class: "run-move", style: "display:none"});
+    const rewind = el("button", {class: "btn btn-sm", text: "Rewind…",
+      title: "Pick an earlier saved state for this run to carry on from: it fills the Resume Training box on the Training tab, and Start continues from there (nothing starts by itself)",
+      onclick: () => {
+        if (rewindBox.style.display !== "none") { rewindBox.style.display = "none"; return; }
+        rewindBox.style.display = "";
+        const cur = String(S.values.LORA_NAME || "").trim();
+        resumePicker(rewindBox, {dir: run.output_dir || "", name: run.lora || "",
+          warn: cur && cur !== run.lora ?
+            `The Training tab holds ${cur}'s settings right now: this save continues ${run.lora || "this run"}, so compare the settings (its Optimizer Type especially) before starting.` : "",
+          onPicked: (path, it) => {
+            rewindBox.style.display = "none";
+            alertRow.textContent = `Set to carry on from ${it && it.epoch ? `epoch ${it.epoch}` : resumeBasename(path)} on the Training tab: Start does the rest.`;
+          }});
+      }});
     // Delete run: says what goes first (checkpoints, saved states, previews - never the training folder), then deletes
     const delBox = el("div", {class: "run-delete", style: "display:none"});
     const del = el("button", {class: "btn btn-sm btn-danger", text: "Delete run…", onclick: async () => {
@@ -3984,7 +4139,7 @@ async function loadRuns() {
         `${new Date(run.started_at * 1000).toLocaleString()} · ${dur(run.started_at, run.ended_at)}`, figs]
         .filter(Boolean).join("  ·  ")}),
       lossChart(run.curve),
-      el("div", {class: "field-row"}, cont, contHint, showFiles, lgBtn, ilBtn, tmBtn, notesBtn, again, del), contBox, delBox,
+      el("div", {class: "field-row"}, cont, contHint, showFiles, rewind, lgBtn, ilBtn, tmBtn, notesBtn, again, del), contBox, rewindBox, delBox,
       alertRow, notesBox, files,
       lgBox, ilBox, tmBox));
   }
@@ -5101,9 +5256,10 @@ async function profilerPoll() {
   $("pfStatus").textContent = running ? st.text : st.state === "done" ? "Done." : st.state === "stopped" ? "Stopped." :
     st.state === "failed" ? "Error - see below." : "";
   const log = $("pfLog");
-  const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-  log.textContent = [...st.log.filter((l) => !/^INFO:/.test(l)), ...(res ? ["", ...res.lines] : []), ...(st.state === "failed" ? ["", st.error] : [])].join("\n");
-  if (atEnd) log.scrollTop = log.scrollHeight;
+  stayPut(() => {
+    log.textContent = [...st.log.filter((l) => !/^INFO:/.test(l)), ...(res ? ["", ...res.lines] : []), ...(st.state === "failed" ? ["", st.error] : [])].join("\n");
+    logToEnd(log);
+  });
   if (res && res.report) {
     $("pfReport").href = `/api/profile/report?path=${encodeURIComponent(res.report)}&t=${encodeURIComponent(TOKEN)}`;
     $("pfReport").style.display = "";
@@ -5785,9 +5941,27 @@ async function runFiles(run) {
   if (ckpts.length) out.push(el("div", {class: "checkpoint-list"}, ckpts.map((it) => el("div", {class: "checkpoint-row"},
     ckptName(it),
     el("span", {class: "field-hint", text: `${it.kind === "finetune" ? "Fine-tune" : "LoRA"} · ${size(it.size)}`}),
-    it.kind === "finetune" ? null : studioButton(it.path, run.family),
-    el("a", {class: "btn btn-sm btn-primary", download: it.name, text: "Download",
-      href: `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`})))));
+    el("span", {class: "row-actions"},
+      it.kind === "finetune" ? null : studioButton(it.path, run.family),
+      el("a", {class: "btn btn-sm btn-primary", download: it.name, text: "Download",
+        href: `/api/download?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}`}))))));
+  // the run's saved states: each one can carry the run on (the button fills the Resume Training box, Start does the rest)
+  try {
+    const st = ((await api(`/api/states?dir=${encodeURIComponent(run.output_dir || "")}&name=${encodeURIComponent(run.lora || "")}`)).items) || [];
+    if (st.length) {
+      const say = el("span", {class: "field-hint"});
+      out.push(el("div", {},
+        el("div", {class: "field-hint", text: "Saved states: each one can carry this run on from where it stopped."}),
+        el("div", {class: "checkpoint-list"}, st.map((it) => el("div", {class: "checkpoint-row"},
+          el("span", {class: "checkpoint-name", text: it.name}),
+          el("span", {class: "field-hint", text: `${it.epoch ? "epoch " + it.epoch + " · " : ""}${size(it.size)}`}),
+          el("button", {class: "btn btn-sm", text: "Carry on from here",
+            title: "Fills the Resume Training box: Start on the Training tab continues this run from that state",
+            onclick: () => { pickResumeSave(it.path);
+              say.textContent = `Set: ${it.name} is in the Resume Training box — Start on the Training tab carries on from it.`; }})))),
+        say));
+    }
+  } catch (e) { /* states are a bonus here: no listing, no section */ }
   if (!out.length) out.push(el("div", {class: "field-hint", text: "Nothing saved by this run in " + run.output_dir + "."}));
   return out;
 }
@@ -5972,10 +6146,10 @@ function maskSamShow(r) {
   $("maskMethod").querySelectorAll("button").forEach((b) => b.classList.toggle("active", (b.dataset.sam === "1") === on));
   $("maskMethodHint").textContent = on ? "Meta's Segment Anything: type what to mask (\"person\", \"hair\", " +
     "\"the dog\") and it finds it, with sharper edges. A 1.75 GB download, once; it runs on the GPU." :
-    "Google's person finder: pick a part of the person below. Small and quick, on the CPU. For an object, an animal or anything else, use SAM 3.1.";
+    "The person finder: pick a part of the person below. Quick, on the CPU. For an object, an animal or anything else, use SAM 3.1.";
   $("maskRunHint").textContent = on ? "It runs on the GPU, a fraction of a second a picture once loaded (several " +
     "seconds a picture without a GPU). Make masks when nothing is training." :
-    "It runs on the CPU, a fraction of a second a picture. The first time, it downloads Google's person finder (16 MB).";
+    "It runs on the CPU, a fraction of a second a picture. The first time, it downloads Google's person finder (16 MB) and a person-outline model (168 MB).";
   const st = $("maskSamState");
   st.style.display = on ? "" : "none";
   if (f.state === "running") {
@@ -6479,8 +6653,10 @@ async function pollPrep() {
   const r = await api("/api/prep/status?since=" + S.prep.logSize).catch(() => null);
   if (r) {
     if (r.size < S.prep.logSize) { $("prepLog").textContent = ""; S.prep.logSize = 0; }
-    if (r.log) { $("prepLog").textContent += r.log; $("prepLog").scrollTop = $("prepLog").scrollHeight; }
-    if (r.log && S.prep.masking) { $("maskLog").textContent += r.log; $("maskLog").scrollTop = $("maskLog").scrollHeight; }
+    stayPut(() => {
+      if (r.log) { $("prepLog").textContent += r.log; logToEnd($("prepLog")); }
+      if (r.log && S.prep.masking) { $("maskLog").textContent += r.log; logToEnd($("maskLog")); }
+    });
     S.prep.logSize = r.size;
     const was = S.prep.running;
     S.prep.running = r.state === "running";
@@ -6626,6 +6802,10 @@ async function lookPickOpen() {
   host.replaceChildren(el("div", {class: "field-hint", text: "Loading the folder's pictures…"}));
   const r = await api(`/api/captions?folder=${encodeURIComponent(S.imageFolder)}&ext=${encodeURIComponent(capExt())}&family=${encodeURIComponent(S.family || "")}`).catch(() => ({items: []}));
   const pics = r.items.filter((it) => /\.(png|jpe?g|webp|bmp)$/i.test(it.name));
+  // baselines deleted since they were picked drop out here, so their slots free up for new picks
+  const onDisk = new Set(pics.map((it) => it.name));
+  const kept = S.prep.bases.filter((p) => onDisk.has(p.split(/[\\/]/).pop()));
+  if (kept.length !== S.prep.bases.length) { S.prep.bases = kept; lookBasesShow(); }
   host.replaceChildren(el("div", {class: "field-hint look-pick-hint", text: "Click the 3 pictures that best show the face you're training."}),
     ...pics.map((it) => el("button", {class: "look-tile pick" + (S.prep.bases.includes(it.path) ? " chosen" : ""),
       title: it.name, onclick: (e) => {
@@ -10746,11 +10926,8 @@ async function pollCaptions() {
   // Unload while it is still loading too: it ends the load and frees what it took (#366)
   $("capStop").disabled = !busy; $("capUnload").disabled = (busy && st.state !== "loading") || !st.loaded;
   const log = $("capLog");
-  if (!selTouches(log)) {   // mid-selection: skip, the next poll brings the whole log again
-    const atEnd = log.scrollTop + log.clientHeight >= log.scrollHeight - 30;
-    log.textContent = st.log.join("\n");
-    if (atEnd) log.scrollTop = log.scrollHeight;
-  }
+  if (!selTouches(log))   // mid-selection: skip, the next poll brings the whole log again
+    stayPut(() => { log.textContent = st.log.join("\n"); logToEnd(log); });
   if (S.cap.lastState && ["loading", "running", "translating"].includes(S.cap.lastState) && !busy) loadCaptions();   // done: the new captions
   else if (busy && Date.now() - (S.cap.liveAt || 0) > 5000) { S.cap.liveAt = Date.now(); captionsLive(); }
   S.cap.lastState = st.state;
@@ -13832,6 +14009,18 @@ function wire() {
       .catch((e) => showProblems([`Stop didn't reach the server: ${e.message}`])).finally(pollRun);
   });
   $("btnResume").addEventListener("click", resumeClick);
+  $("btnResumePick").addEventListener("click", () => {
+    const box = $("resumePickBox");
+    if (box.style.display !== "none") { box.style.display = "none"; return; }
+    box.style.display = "";
+    resumePicker(box, {
+      dir: String(S.values.LORA_OUTPUT_DIR || "").trim() || String((S.run || {}).output_dir || ""),
+      name: String(S.values.LORA_NAME || "").trim(),
+      onPicked: (path, it) => {
+        box.style.display = "none";
+        $("runStatus").textContent = `Set to carry on from ${it && it.epoch ? `epoch ${it.epoch}` : resumeBasename(path)}: check the settings, then Start.`;
+      }});
+  });
   $("btnMove").addEventListener("click", () => { if (S.moveOpen) { S.moveOpen = false; pollRun(); } else moveOpen(); });
   const now = (what, say) => api("/api/run/now", {what}).then(() => { $("runNowSay").textContent = say; })
     .catch((e) => { $("runNowSay").textContent = e.message; });

@@ -1196,7 +1196,7 @@ def train_family(family, dit_path, dataset_config, output_dir, output_name, *, n
                  preview_small_card_cap=0,
                  learning_rate=1e-4, max_train_epochs=16, save_every_n_epochs=1, save_until_epoch=0,
                  save_every_n_epochs_after=0, save_state=False,
-                 save_state_on_train_end=False, keep_last_n_states=2, seed=42, precision="bf16",
+                 save_state_on_train_end=False, keep_last_n_states=10, seed=42, precision="bf16",
                  training_adapter=None, training_adapter_strength=1.0,
                  context_lora_path=None, context_lora_strength=1.0, min_timestep=0.0, max_timestep=1.0,
                  speed_lora=None, speed_lora_strength=None, preview_lora=None, preview_lora_strength=1.0,
@@ -3697,7 +3697,7 @@ def setup_parser():
     p.add_argument("--save_every_n_epochs_after", type=int, default=0, help="...then on whole multiples of this")
     p.add_argument("--save_state", action="store_true")
     p.add_argument("--save_state_on_train_end", action="store_true")
-    p.add_argument("--keep_last_n_states", type=int, default=2)
+    p.add_argument("--keep_last_n_states", type=int, default=10)
     p.add_argument("--seed", type=int, default=42)
     p.add_argument("--training_adapter", default=None, help="Frozen training adapter (off in previews and saves)")
     p.add_argument("--training_adapter_strength", type=float, default=1.0)
