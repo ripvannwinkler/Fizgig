@@ -209,7 +209,8 @@ def face_box(image_path):
 
 
 # Element boost's areas: "face" / "head" are the face detector's oval (face_box / load_face); the rest are the Make
-# masks picker's person-finder kinds (automask.KINDS, MediaPipe's 16 MB CPU segmenter; element_map / load_element)
+# masks picker's person-finder kinds (automask.KINDS, MediaPipe's multiclass model plus the person-outline
+# model on the CPU; element_map / load_element)
 SEG_AREAS = ("person", "no_clothes", "body_clothes", "body", "clothes", "not_faces", "background")
 FACE_AREAS = ("face", "head") + SEG_AREAS
 _SEG = []
@@ -236,10 +237,10 @@ def element_map(image_path, area):
             from fizgig.utils.upright import upright
             if not _SEG:
                 from fizgig.user_data import MODELS_DIR
-                _SEG.append(automask.Segmenter(automask.ensure_model(MODELS_DIR, log=lambda s: None)))
+                _SEG.append(automask.Segmenter.load(MODELS_DIR, log=lambda s: None))
             with Image.open(image_path) as im:
                 img = flatten(upright(im))
-            m = automask.mask_from(_SEG[0].classes(img), area)
+            m = _SEG[0].mask(img, area)
             if float(m.mean()) >= 0.002:
                 s = _ELEMENT_SIDE / max(img.size)
                 size = (max(1, round(img.size[0] * min(1.0, s))), max(1, round(img.size[1] * min(1.0, s))))

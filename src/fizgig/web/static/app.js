@@ -6146,10 +6146,10 @@ function maskSamShow(r) {
   $("maskMethod").querySelectorAll("button").forEach((b) => b.classList.toggle("active", (b.dataset.sam === "1") === on));
   $("maskMethodHint").textContent = on ? "Meta's Segment Anything: type what to mask (\"person\", \"hair\", " +
     "\"the dog\") and it finds it, with sharper edges. A 1.75 GB download, once; it runs on the GPU." :
-    "Google's person finder: pick a part of the person below. Small and quick, on the CPU. For an object, an animal or anything else, use SAM 3.1.";
+    "The person finder: pick a part of the person below. Quick, on the CPU. For an object, an animal or anything else, use SAM 3.1.";
   $("maskRunHint").textContent = on ? "It runs on the GPU, a fraction of a second a picture once loaded (several " +
     "seconds a picture without a GPU). Make masks when nothing is training." :
-    "It runs on the CPU, a fraction of a second a picture. The first time, it downloads Google's person finder (16 MB).";
+    "It runs on the CPU, a fraction of a second a picture. The first time, it downloads Google's person finder (16 MB) and a person-outline model (168 MB).";
   const st = $("maskSamState");
   st.style.display = on ? "" : "none";
   if (f.state === "running") {

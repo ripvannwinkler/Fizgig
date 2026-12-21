@@ -1,5 +1,13 @@
 """Masks made for masked training: Google's MediaPipe multiclass selfie segmenter (Apache 2.0, 16 MB, downloaded on
-first use) run on LiteRT, on the CPU. It labels every pixel background / hair / body skin / face skin / clothes /
+first use) run on LiteRT, on the CPU, for which part of a person a pixel is (background / hair / body skin / face
+skin / clothes / other accessories). The outline of the person itself comes from U2-Net's human segmentation
+model (MIT, 168 MB, downloaded on first use) on ONNX Runtime, also on the CPU: at the multiclass model's
+256x256, sheer fabric over skin reads as background and the outline comes out full of holes, while the human
+model's outline is solid. The multiclass probabilities are then conditioned on that outline - inside it,
+background is dropped and the part classes are renormalized - so the part kinds stay bounded by a real
+outline. Without the outline model, the multiclass model alone is used, as before.
+
+It labels every pixel background / hair / body skin / face skin / clothes /
 other (accessories), so one pass gives:
 
 - "person": everyone in the picture, hair to clothes (the default);
@@ -33,6 +41,10 @@ MODEL_URL = ("https://storage.googleapis.com/mediapipe-models/image_segmenter/se
              "latest/" + MODEL_NAME)
 MODEL_SHA256 = "c6748b1253a99067ef71f7e26ca71096cd449baefa8f101900ea23016507e0e0"
 MODEL_MB = 16
+OUTLINE_NAME = "u2net_human_seg.onnx"
+OUTLINE_URL = ("https://github.com/danielgatis/rembg/releases/download/v0.0.0/" + OUTLINE_NAME)
+OUTLINE_SHA256 = "01eb6a29a5c4d8edb30b56adad9bb3a2a0535338e480724a213e0acfd2d1c73c"
+OUTLINE_MB = 168
 KINDS = {
     "person": "The person (hair to clothes)",
     "no_clothes": "The person, not their clothes",
@@ -77,6 +89,37 @@ def ensure_model(models_dir, log=print):
     return path
 
 
+def outline_path(models_dir):
+    return os.path.join(models_dir, OUTLINE_NAME)
+
+
+def ensure_outline_model(models_dir, log=print):
+    """The person-outline file, downloaded (and its hash checked) the first time."""
+    path = outline_path(models_dir)
+    if os.path.isfile(path):
+        return path
+    os.makedirs(models_dir, exist_ok=True)
+    log(f"Downloading the person-outline model ({OUTLINE_MB} MB, once) ...\n")
+    tmp = path + ".part"
+    urllib.request.urlretrieve(OUTLINE_URL, tmp)
+    with open(tmp, "rb") as f:
+        got = hashlib.sha256(f.read()).hexdigest()
+    if got != OUTLINE_SHA256:
+        os.remove(tmp)
+        raise RuntimeError("the downloaded outline model isn't the expected file - try again later")
+    os.replace(tmp, path)
+    return path
+
+
+def outline_available():
+    """Whether the outline model's runtime (onnxruntime) is installed here."""
+    try:
+        import onnxruntime  # noqa: F401
+        return True
+    except Exception:
+        return False
+
+
 class Segmenter:
     """The multiclass selfie model: a picture -> per-class probabilities at the picture's own size."""
 
@@ -89,16 +132,98 @@ class Segmenter:
         self.h, self.w = int(self.inp["shape"][1]), int(self.inp["shape"][2])
 
     def classes(self, img):
-        """(H, W, 6) float32 probabilities for a PIL RGB picture, at its own size."""
-        x = np.asarray(img.resize((self.w, self.h), Image.BILINEAR), np.float32) / 255.0
+        """(H, W, 6) float32 probabilities for a PIL RGB picture, at its own size.
+
+        The picture is padded to a square by mirroring its edges, not squashed into one: squashing a portrait
+        (or stretching a landscape) into 256x256 badly distorts the person, and the model calls more of them
+        background. The padded square is run and only the picture's own area is kept."""
+        side = max(img.size)
+        if img.size[0] == side and img.size[1] == side:
+            canvas = img
+        else:
+            a = np.asarray(img)
+            ph, pw = (side - img.height) // 2, (side - img.width) // 2
+            canvas = Image.fromarray(np.pad(a, ((ph, side - img.height - ph), (pw, side - img.width - pw), (0, 0)),
+                                            mode="reflect"))
+        x = np.asarray(canvas.resize((self.w, self.h), Image.BILINEAR), np.float32) / 255.0
         self.it.set_tensor(self.inp["index"], x[None])
         self.it.invoke()
         y = self.it.get_tensor(self.out["index"])[0].astype(np.float32)
         if y.min() < 0 or y.max() > 1.0001:                        # logits: softmax them
             y = np.exp(y - y.max(-1, keepdims=True))
             y /= y.sum(-1, keepdims=True)
-        planes = [np.asarray(Image.fromarray(y[..., c]).resize(img.size, Image.BILINEAR)) for c in range(y.shape[-1])]
-        return np.stack(planes, -1)
+        full = np.stack([np.asarray(Image.fromarray(y[..., c]).resize(canvas.size, Image.BILINEAR))
+                         for c in range(y.shape[-1])], -1)
+        if canvas is img:
+            return full
+        ox, oy = (side - img.width) // 2, (side - img.height) // 2
+        return full[oy:oy + img.height, ox:ox + img.width]
+
+    @classmethod
+    def load(cls, models_dir, log=print):
+        """The segmenter with its person-outline model, when the outline model's runtime is here - else just
+        the multiclass model."""
+        seg = cls(ensure_model(models_dir, log))
+        seg.outline = None
+        if outline_available():
+            try:
+                seg.outline = OutlineSegmenter(ensure_outline_model(models_dir, log))
+            except Exception as e:
+                log(f"  person-outline model not loaded ({e}) - masks from the person finder alone\n")
+        return seg
+
+    def mask(self, img, kind):
+        """The mask (H, W) float in [0, 1] of a kind, from the outline model when it is loaded (see the
+        module docstring) and the multiclass model alone otherwise."""
+        if self.outline is None:
+            return mask_from(self.classes(img), kind)
+        return kind_mask(self.classes(img), self.outline.mask(img), kind)
+
+
+class OutlineSegmenter:
+    """U2-Net's human segmentation model: a picture -> the person's outline (H, W) float in [0, 1]."""
+
+    def __init__(self, path):
+        import onnxruntime
+        opts = onnxruntime.SessionOptions()
+        opts.log_severity_level = 3
+        self.sess = onnxruntime.InferenceSession(path, opts, providers=["CPUExecutionProvider"])
+        self.name = self.sess.get_inputs()[0].name
+
+    def mask(self, img):
+        im = img.convert("RGB").resize((320, 320), Image.LANCZOS)
+        pixels = np.asarray(im)
+        levels = np.arange(256, dtype=np.float64) / max(pixels.max(), 1e-6)
+        mean, std = (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)
+        tensor = np.empty((1, 3, 320, 320), dtype=np.float32)
+        for c in range(3):
+            tensor[0, c] = ((levels - mean[c]) / std[c]).astype(np.float32)[pixels[:, :, c]]
+        pred = self.sess.run(None, {self.name: tensor})[0][:, 0, :, :]
+        pred = (pred - pred.min()) / max(pred.max() - pred.min(), 1e-6)
+        return np.asarray(Image.fromarray(np.squeeze(pred).astype(np.float32), "F").resize(
+            img.size, Image.LANCZOS), dtype=np.float32)
+
+
+def kind_mask(classes, outline, kind):
+    """The mask of a kind from class probabilities `classes` and the person `outline` (None for the multiclass
+    model alone): the outline itself for "person", its complement for "background", and the part classes
+    conditioned on the outline for the rest."""
+    if outline is None:
+        return mask_from(classes, kind)
+    if kind == "person":
+        return outline
+    if kind == "background":
+        return 1.0 - outline
+    return mask_from(_condition(classes, outline), kind)
+
+
+def _condition(classes, outline):
+    """Class probabilities given that a pixel is a person (outline > 0.5): background dropped, the part
+    classes renormalized to sum to 1. Outside the outline, all zeros."""
+    parts = classes[..., 1:] * (outline[..., None] > 0.5)
+    s = parts.sum(-1, keepdims=True)
+    s[s == 0] = 1.0
+    return np.concatenate([np.zeros_like(classes[..., :1]), parts / s], axis=-1)
 
 
 def mask_from(classes, kind):
@@ -169,7 +294,7 @@ def make_folder(folder, kind, models_dir, *, overwrite=False, subject=None, dete
     """Write a mask for every picture in a folder. subject: (embed(PIL crop) -> vector or None, baseline vectors) to
     keep only the matching person in pictures with several faces; detector: a face finder (detect_from_pil).
     Returns {"made", "kept", "skipped", "no_person"}."""
-    seg = Segmenter(ensure_model(models_dir, log))
+    seg = Segmenter.load(models_dir, log)
     counts = {"made": 0, "kept": 0, "skipped": 0, "no_person": 0}
     pics = pictures(folder)
     from fizgig.dataset.masks import stop_here
@@ -190,12 +315,13 @@ def make_folder(folder, kind, models_dir, *, overwrite=False, subject=None, dete
             counts["skipped"] += 1
             continue
         cls = seg.classes(img)
-        person = mask_from(cls, "person")
+        outline = seg.outline.mask(img) if seg.outline is not None else None
+        person = outline if outline is not None else mask_from(cls, "person")
         if float(person.mean()) < 0.01:
             log(f"  {name}: no person found - no mask written (it trains as normal)\n")
             counts["no_person"] += 1
             continue
-        m = mask_from(cls, kind)
+        m = kind_mask(cls, outline, kind)
         note = ""
         if subject is not None and detector is not None and kind not in ("not_faces", "background"):
             faces = [f.bbox for f in (detector.detect_from_pil(img) or [])]
