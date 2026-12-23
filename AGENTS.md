@@ -18,4 +18,7 @@ port=$(venv/bin/python -c 'import json; print(json.load(open("user_data/prefs.js
 curl -fsS -o /dev/null "http://127.0.0.1:${port}/"
 ```
 
-If a training run is active, pause it and wait for its save before restarting when possible.
+**Always check for a training run before restarting — do not assume the box is idle.** Run
+`python3 /home/chris/.agents/skills/fizgig-training/scripts/fizgig_api.py status` first. If a run is
+active, pause it and wait for its save before restarting when possible. A run killed by a restart is
+recoverable (its history record reads *stopped*), but recoverable is not the same as not worth pausing.
