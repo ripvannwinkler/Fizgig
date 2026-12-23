@@ -171,6 +171,10 @@ def _load_state_from_config(config: dict, device: str) -> CaptionState:
         raise ValueError(f"unknown captioner {config.get('captioner')!r}")
     if isinstance(desc.files, captioners.HFRepo):
         files = {"repo": desc.files.repo, "revision": desc.files.revision, "code_revision": desc.files.code_revision}
+    elif isinstance(desc.files, captioners.RemoteAPI):
+        files = {"base_url": desc.files.base_url, "model": desc.files.model,
+                 "extra_body": dict(desc.files.extra_body),
+                 "thinking_headroom": desc.files.thinking_headroom}
     else:
         files = {"path": (config.get("files") or {}).get("path") or ""}
         if not files["path"]:
@@ -287,7 +291,7 @@ def _run_job(state: CaptionState, job: dict) -> bool:
 def free(state: CaptionState) -> None:
     state.captioner.unload()
     state.captioner = None
-    if torch.cuda.is_available():
+    if torch.cuda.is_available() and torch.cuda.is_initialized():
         torch.cuda.synchronize()
         torch.cuda.empty_cache()
 

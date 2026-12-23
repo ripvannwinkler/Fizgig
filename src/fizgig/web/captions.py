@@ -403,8 +403,14 @@ def need_gb(model) -> float:
 
 
 def _files(desc, captioner):
-    """The worker's files for a captioner whose file Preferences holds; one that downloads itself needs none here."""
-    return {"path": captioner} if isinstance(desc.files, _captioners.PrefFile) else {}
+    """The worker's files for a captioner: PrefFile's path or RemoteAPI's endpoint; HFRepo needs none here."""
+    if isinstance(desc.files, _captioners.PrefFile):
+        return {"path": captioner}
+    if isinstance(desc.files, _captioners.RemoteAPI):
+        return {"base_url": desc.files.base_url, "model": desc.files.model,
+                "extra_body": list(desc.files.extra_body),
+                "thinking_headroom": desc.files.thinking_headroom}
+    return {}
 
 
 def _worker_config(desc, captioner, clips):

@@ -36,12 +36,21 @@ class PrefFile:
 
 
 @dataclass(frozen=True)
+class RemoteAPI:
+    """An OpenAI-compatible HTTP vision endpoint (e.g. local llama-swap on another GPU)."""
+    base_url: str
+    model: str
+    extra_body: tuple = ()           # ((key, value), ...) merged into the /chat/completions payload
+    thinking_headroom: int = 0       # extra max_tokens for models that always emit a short reasoning trace
+
+
+@dataclass(frozen=True)
 class CaptionerDescription:
     key: str                         # stable id: saved settings and the worker refer to it
     label: str                       # what the model menu shows
     kind: str                        # "sentences" or "tags"
     module: str                      # "fizgig.captioners.<file>:<Class>", imported only inside the worker
-    files: HFRepo | PrefFile
+    files: HFRepo | PrefFile | RemoteAPI
     licence: str
     vram_gb: float                   # what it needs on the card at its smallest (checked beside a running run)
     size_gb: float = 0.0             # its download, for the hint

@@ -62,5 +62,6 @@ def test_a_short_clip_gives_what_it_has(tmp_path):
 
 def test_only_qwen_takes_frames_and_the_page_is_told():
     assert get("qwen3vl").frames == 8
+    from fizgig.captioners import RemoteAPI
     from fizgig.captioners.registry import CAPTIONERS
-    assert {d.key for d in CAPTIONERS if d.frames > 1} == {"qwen3vl"}
+    assert {d.key for d in CAPTIONERS if d.frames > 1 and not isinstance(d.files, RemoteAPI)} == {"qwen3vl"}

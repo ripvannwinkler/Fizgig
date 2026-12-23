@@ -3531,7 +3531,9 @@ def secondary_captioner_note(prefs) -> str:
 
 def _caption_gpu_check(need_gb):
     """With a run training, a caption job only starts when the card has room for it beside the run (what the job
-    needs + 3 GB)."""
+    needs + 3 GB). Remote API captioners (need_gb <= 0) use no VRAM on this card."""
+    if need_gb <= 0:
+        return
     with _lock:
         mine = _run["proc"] is not None and _run["proc"].poll() is None
     if not mine:

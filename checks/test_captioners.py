@@ -13,7 +13,7 @@ import pytest
 
 from fizgig import captioners
 from fizgig.captioners import (KINDS, Captioner, CaptionerDescription, CaptionRequest, CaptionResult, HFRepo,
-                               PrefFile, finish, with_trigger)
+                               PrefFile, RemoteAPI, finish, with_trigger)
 
 SRC = Path(__file__).resolve().parents[1] / "src" / "fizgig"
 
@@ -21,13 +21,18 @@ SRC = Path(__file__).resolve().parents[1] / "src" / "fizgig"
 @pytest.mark.parametrize("d", captioners.CAPTIONERS, ids=lambda d: d.key)
 def test_each_captioner_declares_what_fizgig_needs(d):
     assert re.fullmatch(r"[a-z0-9_]+", d.key)
-    assert d.label and d.kind in KINDS and d.licence and d.vram_gb > 0
+    assert d.label and d.kind in KINDS and d.licence
     assert re.fullmatch(r"fizgig\.captioners\.[a-z0-9_]+:[A-Za-z0-9_]+", d.module)
     if isinstance(d.files, HFRepo):                      # pinned: a change upstream can't swap the files
+        assert d.vram_gb > 0
         assert d.files.repo and re.fullmatch(r"[0-9a-f]{40}", d.files.revision)
         assert d.blurb and d.size_gb > 0, "Preferences lists it with a few words and its size"
         assert not d.files.code_revision or re.fullmatch(r"[0-9a-f]{40}", d.files.code_revision)
+    elif isinstance(d.files, RemoteAPI):                 # remote HTTP vision API (e.g. llama-swap on GPU 0)
+        assert d.vram_gb >= 0
+        assert d.files.base_url.startswith(("http://", "https://")) and d.files.model
     else:
+        assert d.vram_gb > 0
         assert isinstance(d.files, PrefFile) and d.files.pref
     assert not d.tasks or d.default_task in d.tasks
     if d.precisions:                                     # best first; vram_gb is what it needs at its smallest
@@ -138,3 +143,50 @@ def test_captions_tab_offers_the_registry():
     assert with_file["default_model"] == captioners.get("qwen3vl").label
     assert captioners.get("qwen3vl").label not in without["models"]       # its file isn't set
     assert captions.need_gb(captioners.get("florence2_base").label) == 2.5
+    assert captions.need_gb(captioners.get("llama_swap_qwen38_27b").label) == 0.0
+
+
+def test_llama_swap_captioner_builds_payload_and_cleans_response(monkeypatch):
+    import json
+    from PIL import Image
+    from fizgig.captioners.llama_swap import LlamaSwapCaptioner
+
+    seen = []
+
+    class _Resp:
+        def __init__(self, body):
+            self._body = json.dumps(body).encode("utf-8")
+
+        def read(self):
+            return self._body
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *args):
+            return False
+
+    def fake_urlopen(req, timeout=0):
+        seen.append((req.get_method(), req.full_url, json.loads(req.data.decode("utf-8")) if req.data else None))
+        if req.get_method() == "GET":
+            return _Resp({"data": [{"id": "bas-qwen3.8-27b-quasar-mm-gpu0"}]})
+        return _Resp({
+            "choices": [{"message": {"content": '<think>quiet</think> "This image shows a woman in a red coat."'}}]
+        })
+
+    monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    desc = captioners.get("llama_swap_qwen38_27b")
+    cap = LlamaSwapCaptioner(desc, "cpu", {"base_url": desc.files.base_url, "model": desc.files.model})
+    cap.load()
+    res = cap.caption(Image.new("RGB", (64, 64), (120, 80, 40)),
+                      CaptionRequest(instruction="Describe briefly.", max_new_tokens=90))
+    assert res.text == "a woman in a red coat."
+    assert seen[0][0] == "GET" and seen[0][1].endswith("/models")
+    method, url, body = seen[1]
+    assert method == "POST" and url.endswith("/chat/completions")
+    assert body["model"] == "bas-qwen3.8-27b-quasar-mm-gpu0"
+    assert body["max_tokens"] == 90
+    assert body["reasoning_effort"] == "none" and body["enable_thinking"] is False
+    assert body["messages"][0]["content"][0]["type"] == "image_url"
+    assert body["messages"][0]["content"][0]["image_url"]["url"].startswith("data:image/jpeg;base64,")
+    assert body["messages"][0]["content"][1] == {"type": "text", "text": "Describe briefly."}
