@@ -11071,12 +11071,23 @@ function renderCaptions() {
     const ta = captionLines(it.caption ?? "");
     it._ta = ta;                                 // for the live refresh while captioning runs
     const status = el("span", {class: "field-hint"});
+    // auto-save, no Save button to forget: the caption saves itself 2 s after the last keystroke, or the moment
+    // the editor loses focus. Moving between the lines of one caption is no blur; the 2 s timer still has it
+    let capTimer = 0, capLast = ta.value;        // the text the last save wrote (or the file's own)
     const saveCap = async () => {
-      const r = await api("/api/captions/save", {folder: capItemFolder(it), name: it.name, text: ta.value, ext});
-      it.caption = ta.value;
+      clearTimeout(capTimer);
+      const text = ta.value;                     // read when the save runs, not when it was asked for
+      if (text === capLast) return;              // the file already holds it: nothing to write
+      const r = await api("/api/captions/save", {folder: capItemFolder(it), name: it.name, text, ext});
+      capLast = text;
+      it.caption = text;
       status.textContent = capSavedSay(r, it);
     };
-    const save = el("button", {class: "btn btn-sm", text: "Save", onclick: saveCap});
+    const saveNow = () => saveCap().catch((e) => { status.textContent = e.message; });
+    const saveSoon = () => { clearTimeout(capTimer); capTimer = setTimeout(saveNow, 2000); };
+    ta.addEventListener("input", saveSoon);      // typing: 2 s after the last keystroke
+    ta.addEventListener("change", saveSoon);     // a line split, joined or added; also a blur that changed the text
+    ta.addEventListener("focusout", (e) => { if (!ta.contains(e.relatedTarget)) saveNow(); });
     const kind = it.name.split(".").pop().toLowerCase();
     const isAudio = ["wav", "mp3", "flac", "m4a"].includes(kind);
     const trainsPictures = !S.fam || !S.fam.media || S.fam.media.includes("photo") || kind === "mp4";
@@ -11132,7 +11143,7 @@ function renderCaptions() {
           "copied to the crop at every other size" : ""}),
       size ? el("div", {class: "field-hint caption-card-size", text: size + (it.mask ? " · has a mask" : "")}) : null,
       capLossTag(it), ta,
-      el("div", {class: "field-row"}, save, recap, speech, maskBtn, remove, status)));
+      el("div", {class: "field-row"}, recap, speech, maskBtn, remove, status)));
     host.append(card);
   }
   // No fit pass here: building each card already queued the page's one fit for the frame - the setter
@@ -11194,7 +11205,7 @@ function captionLines(text, extra = "") {
   const boxes = () => [...list.querySelectorAll("textarea")];
   const join = el("button", {type: "button", class: "cap-join", text: "Join lines",
     title: "Make this one caption: its lines joined with spaces (for a caption that was only wrapped over several " +
-      "lines, not several captions). Save keeps it."});
+      "lines, not several captions). It saves itself, like every caption here."});
   const renumber = () => {
     list.querySelectorAll(".prompt-num").forEach((n, i) => { n.textContent = i + 1; });
     list.classList.toggle("several", boxes().length > 1);
