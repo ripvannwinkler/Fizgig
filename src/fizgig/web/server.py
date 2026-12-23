@@ -3878,8 +3878,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.json({"error": "unknown family"}, 400)
             built = [n for n, _ in (desc.presets or ())]
             return self.json({"builtin": built, "user": [n for n in user_presets(desc) if n not in built]})
-        if path == "/api/prompt_sets":           # the Samples tab's saved prompt sets
-            return self.json({"sets": prompt_sets()})
+        if path == "/api/prompt_sets":           # the Samples tab's saved prompt sets (+ remote models for Generate)
+            from fizgig.web import sample_gen
+            return self.json({"sets": prompt_sets(), "gen_models": sample_gen.models()})
         if path == "/api/caption_sets":          # the Captions tab's saved instructions
             return self.json({"sets": caption_sets()})
         if path == "/api/runs/next_name":           # the next free name for another run of the same thing (name_2)
@@ -4947,6 +4948,22 @@ class Handler(BaseHTTPRequestHandler):
                     except OSError:
                         return self.json({"error": "That set's file can't be read."}, 400)
                 return self.json({"ok": True, "sets": prompt_sets()})
+            if path == "/api/sample_prompts/generate":
+                from fizgig.web import sample_gen
+                folder = str(b.get("folder") or "").strip()
+                ext = captions.caption_ext(b.get("ext"))
+                trig = str(b.get("trigger") or "").strip() or (subject_trigger(folder, ext) if folder else "")
+                try:
+                    return self.json(sample_gen.generate(
+                        folder,
+                        count=int(b.get("count") or 3),
+                        model=str(b.get("model") or ""),
+                        trigger=trig,
+                        ext=ext,
+                        extra=str(b.get("extra") or ""),
+                    ))
+                except (ValueError, RuntimeError) as e:
+                    return self.json({"error": str(e)}, 400)
             if path == "/api/preset":
                 desc = _preset_family(b.get("family", ""))
                 preset = dict(desc.presets or ()).get(b.get("name")) if desc else None

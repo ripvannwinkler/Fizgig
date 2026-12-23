@@ -831,9 +831,63 @@ function promptSetsBar(r, draw) {
       el("button", {class: "btn btn-sm", text: "Cancel", onclick: () => ask.replaceChildren()}), note));
     name.focus();
   }});
-  api("/api/prompt_sets").then((d) => fill(d.sets)).catch(() => fill([]));
+  const genCount = el("input", {type: "number", class: "w-num-xs", min: "1", max: "12", value: "3",
+    "aria-label": "In-style prompt count", title: "Number of prompts matching your captions' style (plus 1 wildcard prompt)"});
+  const genModel = el("select", {class: "w-combo", "aria-label": "Prompt generator model"});
+  const genExtra = el("input", {type: "text", class: "w-path",
+    placeholder: "Optional direction (e.g. evening lighting, casual outfits)"});
+  const genMsg = el("span", {class: "field-hint"});
+  const genBtn = el("button", {class: "btn btn-sm", text: "Generate 3 + 1",
+    title: "Generate N prompts matching your dataset's captions plus 1 completely different wildcard prompt, replacing the list above"});
+  const updateGenLabel = () => {
+    const n = Math.max(1, Math.min(12, parseInt(genCount.value, 10) || 3));
+    genBtn.textContent = `Generate ${n} + 1`;
+  };
+  genCount.addEventListener("input", updateGenLabel);
+  const runGen = async () => {
+    const n = Math.max(1, Math.min(12, parseInt(genCount.value, 10) || 3));
+    genCount.value = String(n);
+    updateGenLabel();
+    genBtn.disabled = true;
+    genMsg.textContent = `Generating ${n} + 1 prompts…`;
+    try {
+      const res = await api("/api/sample_prompts/generate", {
+        folder: S.imageFolder || "",
+        ext: capExt(),
+        trigger: String(S.trigger || (S.values && S.values.CAPTION_TRIGGER_WORD) || "").trim(),
+        count: n,
+        model: genModel.value,
+        extra: genExtra.value.trim(),
+      });
+      onValue(r, (res.prompts || []).join("\n"));
+      draw();
+      genMsg.textContent = `Generated ${res.matched.length} matching + 1 wildcard from ${res.sampled_captions} captions.`;
+    } catch (e) {
+      genMsg.textContent = e.message;
+    } finally {
+      genBtn.disabled = false;
+    }
+  };
+  genBtn.addEventListener("click", runGen);
+  genExtra.addEventListener("keydown", (e) => { if (e.key === "Enter" && !genBtn.disabled) runGen(); });
+  const genRow = el("div", {class: "field-row", style: "display:none"},
+    el("span", {class: "field-label", text: "Generate:"}),
+    genCount, el("span", {class: "field-hint", text: "+ 1 wildcard"}),
+    genModel, genExtra, genBtn, genMsg);
+
+  const fillGenModels = (list) => {
+    const items = Array.isArray(list) ? list : [];
+    genRow.style.display = items.length ? "" : "none";
+    if (!items.length) return;
+    genModel.replaceChildren(...items.map((m) => el("option", {value: m.key, text: m.label})));
+    const capSavedModel = (S.capSaved && S.capSaved.model) || "";
+    const pref = items.find((m) => m.label === capSavedModel || m.key === capSavedModel);
+    genModel.value = pref ? pref.key : items[0].key;
+  };
+
+  api("/api/prompt_sets").then((d) => { fill(d.sets); fillGenModels(d.gen_models); }).catch(() => fill([]));
   return el("div", {}, el("div", {class: "field-row"}, el("span", {class: "field-label", text: "Prompt sets:"}), pick,
-    load, saveAs, del, msg), ask);
+    load, saveAs, del, msg), ask, genRow);
 }
 
 // Model Area to Train > Custom: the model's blocks as ticks (All / None / an area's blocks), as the desktop's
