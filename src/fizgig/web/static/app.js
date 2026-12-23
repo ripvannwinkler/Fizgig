@@ -2116,6 +2116,7 @@ const RESUME_KEYS = ["SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_HEI
   "FAMILY_TURBO_STRENGTH", "FAMILY_TURBO_ON", "SAMPLE_CHECKPOINT", "BLOCKS_SWAP", "FAMILY_PREVIEW_LOOK",
   "SAMPLE_EVERY_N_EPOCHS", "SAMPLE_LATER", "SAMPLE_UNTIL_EPOCH", "SAMPLE_EVERY_AFTER",
   "SAVE_EVERY_N_EPOCHS", "SAVE_LATER", "SAVE_UNTIL_EPOCH", "SAVE_EVERY_AFTER",
+  "GRADIENT_ACCUMULATION",
   "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX", "MAX_TRAIN_EPOCHS", "FAMILY_FT_ROTATIONS"];
 
 // while this model's run is paused, the rows Resume uses are marked "Applies on Resume"
@@ -2129,7 +2130,8 @@ function resumeMarks() {
 async function resumeClick() {
   const r = S.run || {}, was = r.values || {}, box = $("resumeChoice");
   // the previews as the Samples tab has them now (prompts, seed, size, steps, CFG, Turbo strength, the preview
-  // checkpoint tick), block swap, the save schedule, the learning rate and the training length go with the resume
+  // checkpoint tick), block swap, the save schedule, gradient accumulation, the learning rate and the training
+  // length go with the resume
   const samples = r.family === S.family ? Object.fromEntries(RESUME_KEYS
     .filter((k) => k in S.values).map((k) => [k, S.values[k]])) : {};
   const diff = r.family === S.family ? Object.keys(SIZE_KEYS).filter((k) => S.values[k] !== undefined &&

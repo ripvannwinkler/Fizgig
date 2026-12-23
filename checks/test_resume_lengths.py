@@ -22,3 +22,11 @@ def test_browser_resume_payload_includes_both_length_controls():
     keys = js.split("const RESUME_KEYS = [", 1)[1].split("];", 1)[0]
     assert '"MAX_TRAIN_EPOCHS"' in keys
     assert '"FAMILY_FT_ROTATIONS"' in keys
+    assert '"GRADIENT_ACCUMULATION"' in keys
+
+
+def test_resume_values_take_new_gradient_accumulation():
+    paused = {"GRADIENT_ACCUMULATION": "4", "NETWORK_DIM": "32"}
+    got = server._resume_values(paused, {"samples": {"GRADIENT_ACCUMULATION": "2"}})
+    assert got["GRADIENT_ACCUMULATION"] == "2"     # the form's value, not the paused run's 4
+    assert got["NETWORK_DIM"] == "32"

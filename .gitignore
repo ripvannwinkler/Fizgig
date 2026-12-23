@@ -5,6 +5,9 @@ CLAUDE.md
 # Agent task state (local only)
 .pi/tasks/
 
+# Local scratch and backups pending approval (never commit)
+.scratch/
+
 # Virtual environment
 venv/
 

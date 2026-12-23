@@ -1298,8 +1298,9 @@ def _plan(family_key, values, image_folder, resume="", ft_continue=None, models=
 
 _SIZE_KEYS = ("DATASET_MEGAPIXELS", "CLIP_MEGAPIXELS")
 # the settings a Resume takes from the form as it is now: the Samples tab's, block swap (memory only, the results
-# are the same), the save schedule (when checkpoints are written), the learning rate (the run trains on at the
-# new one, logged), and the training length (Max Epochs or fine-tune Rotations); the rest trains on as it was
+# are the same), the save schedule (when checkpoints are written), gradient accumulation (the new grouping from
+# the first resumed step), the learning rate (the run trains on at the new one, logged), and the training length
+# (Max Epochs or fine-tune Rotations); the rest trains on as it was
 _RESUME_SAMPLE_KEYS = ("SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_HEIGHT", "SAMPLE_STEPS",
                        "SAMPLE_CFG_SCALE", "FAMILY_TURBO_STRENGTH", "FAMILY_TURBO_ON", "SAMPLE_CHECKPOINT",
                        "FAMILY_TURBO_STEPS", "FAMILY_TURBO_PACE",                          # H3's Turbo row
@@ -1307,6 +1308,7 @@ _RESUME_SAMPLE_KEYS = ("SAMPLE_PROMPT", "SAMPLE_SEED", "SAMPLE_WIDTH", "SAMPLE_H
                        "FAMILY_PREVIEW_LOOK",                                              # + the SFT look tick
                        "SAMPLE_EVERY_N_EPOCHS", "SAMPLE_LATER", "SAMPLE_UNTIL_EPOCH", "SAMPLE_EVERY_AFTER",
                        "BLOCKS_SWAP", "SAVE_EVERY_N_EPOCHS", "SAVE_LATER", "SAVE_UNTIL_EPOCH", "SAVE_EVERY_AFTER",
+                       "GRADIENT_ACCUMULATION",
                        "LEARNING_RATE", "ADAPTIVE_LR_MIN", "ADAPTIVE_LR_MAX",
                        "MAX_TRAIN_EPOCHS", "FAMILY_FT_ROTATIONS")
 
