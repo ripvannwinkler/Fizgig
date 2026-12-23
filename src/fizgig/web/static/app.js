@@ -2871,7 +2871,7 @@ function withMode(fig, it) {
 // prompts as rows, epochs as columns (full-strength pictures; a slider's strip is its own picture)
 function previewGrid(items, prompts, eager) {
   const full = items.filter((it) => it.epoch != null && it.strength == null);
-  const epochs = [...new Set(full.map((it) => it.epoch))].sort((a, b) => a - b);
+  const epochs = [...new Set(full.map((it) => it.epoch))].sort((a, b) => b - a);  // newest epoch on the left
   const idxs = [...new Set(full.map((it) => it.idx))].sort((a, b) => a - b);
   const at = new Map(full.map((it) => [it.epoch + ":" + it.idx, it]));
   const table = el("table", {class: "prompt-grid"});
