@@ -2,6 +2,12 @@
 CLAUDE.md
 .cursor/
 
+# Local-only project instructions. The portable guidance for this repo lives in the
+# skills under ~/.agents/skills/ (fizgig-training, captioning-images, image-sourcing);
+# AGENTS.md keeps only machine-local specifics (service unit, port, paths), so it is
+# never committed.
+AGENTS.md
+
 # Agent task state (local only)
 .pi/tasks/
 
