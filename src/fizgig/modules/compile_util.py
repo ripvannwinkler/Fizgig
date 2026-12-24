@@ -9,7 +9,22 @@ neither is the obvious one:
    warm-up and guard overhead while running eager, which is why it measured SLOWER than no compile
    (0.794 vs 0.610 s/it) with nothing in the logs to explain it.
 
-2. **A torch bug in symbolic-shape arithmetic.** `torch/utils/_sympy/functions.py` has
+2. **`keep_static_cubin_raw`.** Inductor drops the raw cubin bytes from a statically-launchable
+   kernel when it writes the fx_graph_cache entry, assuming `TritonBundler.read_and_emit` will
+   re-emit the `.cubin` from the bundle on the next load. `read_and_emit` bails out, though,
+   whenever the per-kernel Triton directory already exists and is non-empty — and a directory
+   left holding only its two `.json` files (as the seven INT8 static kernels from 2026-12-19
+   were) blocks the re-emit forever. The next resume then logs, once per such kernel,
+
+       Failed to reload cubin file statically launchable autotuner ...
+       RuntimeError: ('Cubin file saved by TritonBundler not found at %s',
+                      '/tmp/torchinductor_chris/triton/0/<hash>/<kernel>.cubin')
+
+   That warning is non-fatal (`load_autotuners` catches it and recompiles), but it costs the
+   static-launcher fast path for those kernels on every resume. Retaining the raw bytes makes
+   `reload_cubin_path` rehydrate from them regardless of what is on disk.
+
+3. **A torch bug in symbolic-shape arithmetic.** `torch/utils/_sympy/functions.py` has
    `Mod.eval` raise `AssertionError(p)` for negative `p`, and inductor's tiling reaches it by
    substituting negative test values into expressions containing Mod. On Krea 2 this aborts the
    compile a few steps in and then segfaults the process (exit 139):
@@ -76,9 +91,16 @@ def init_compile(cache_size_limit: int = 8192) -> None:
     # value gets its own graph: a handful here, and every kernel stays on the GPU.
     if hasattr(torch._dynamo.config, "specialize_float"):
         torch._dynamo.config.specialize_float = True
+    # Read by prepare_for_caching when an fx_graph_cache entry is written, so setting it here
+    # (before any block is compiled) is enough; no env var needed before torch imports.
+    import torch._inductor.config as _inductor_config
+    if hasattr(_inductor_config, "keep_static_cubin_raw"):
+        _inductor_config.keep_static_cubin_raw = True
 
     if not _patched:
         _patch_sympy_mod()
         _patched = True
         logger.info("[compile] cache_size_limit=%d; sympy Mod patched to accept negative operands "
-                    "(torch asserts on them, which aborts inductor mid-run)", cache_size_limit)
+                    "(torch asserts on them, which aborts inductor mid-run); "
+                    "keep_static_cubin_raw on (static kernels reload from embedded bytes, "
+                    "not from a possibly json-only /tmp Triton directory)", cache_size_limit)
