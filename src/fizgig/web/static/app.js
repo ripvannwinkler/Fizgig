@@ -2923,22 +2923,30 @@ function withMode(fig, it) {
 }
 
 // prompts as rows, epochs as columns (full-strength pictures; a slider's strip is its own picture)
-function previewGrid(items, prompts, eager) {
+function previewGrid(items, prompts, eager, byEpoch) {
   const full = items.filter((it) => it.epoch != null && it.strength == null);
   const epochs = [...new Set(full.map((it) => it.epoch))].sort((a, b) => b - a);  // newest epoch on the left
   const idxs = [...new Set(full.map((it) => it.idx))].sort((a, b) => a - b);
   const at = new Map(full.map((it) => [it.epoch + ":" + it.idx, it]));
+  // a row's label comes from the newest epoch's own prompt, not a list left by an older run of the same name
+  const promptAt = (it, i) => {
+    if (it && it.prompt != null) return it.prompt;
+    const own = byEpoch && it && it.epoch != null && byEpoch[String(it.epoch)];
+    return (own && own[i]) || (prompts && prompts[i]) || "";
+  };
   const table = el("table", {class: "prompt-grid"});
   table.append(el("tr", {}, el("th", {}), ...epochs.map((e) => el("th", {text: `Epoch ${e}`}))));
   for (const i of idxs) {
+    const head = promptAt(epochs.map((e) => at.get(e + ":" + i)).find(Boolean), i);
     table.append(el("tr", {},
       el("th", {class: "prompt-head"}, el("b", {text: `Prompt ${i + 1}`}),
-        prompts[i] ? el("span", {class: "preview-prompt", text: prompts[i], title: prompts[i]}) : null),
+        head ? el("span", {class: "preview-prompt", text: head, title: head}) : null),
       ...epochs.map((e) => { const it = at.get(e + ":" + i);
         if (!it) return el("td", {});
+        const own = promptAt(it, i);
         const fig = withMode(el("figure", {class: "gallery-item", title: it.name}, mediaFor(it, eager && eager.has(it)),
           el("figcaption", {class: "visually-hidden"}, el("b", {text: previewLabel(it)}),
-            prompts[i] ? el("span", {text: " · " + prompts[i]}) : null)), it);
+            own ? el("span", {text: " · " + own}) : null)), it);
         const star = starButton(it, fig);
         if (star) fig.append(star);
         return el("td", {}, fig); })));
@@ -3020,7 +3028,7 @@ async function loadGallery() {
   const epochs = g.items.map((it) => it.epoch).filter((e) => e != null);
   const top = epochs.length ? Math.max(...epochs) : null;
   const eager = new Set((top != null ? g.items.filter((it) => it.epoch === top) : g.items.slice(0, 3)).slice(0, 8));
-  if (view === "grid" && g.items.length) host.append(previewGrid(g.items, g.prompts || [], eager));
+  if (view === "grid" && g.items.length) host.append(previewGrid(g.items, g.prompts || [], eager, g.epoch_prompts));
   else for (const it of g.items.slice(0, 120))
     host.append(previewFigure(withLora(it, g.loras, S.fam && S.fam.key), g.prompts || [], eager, g.epoch_prompts));
   S.gal = {items: g.items, run, sig};

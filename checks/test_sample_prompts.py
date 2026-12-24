@@ -74,6 +74,26 @@ def test_samples_api_gives_each_picture_its_prompt(tmp_path):
     assert by[_pic(run, 41, 0, "20261025115734")] == "old a" and by[_pic(run, 41, 0, "20261025120120")] == "new a"
 
 
+def test_newest_round_wins_over_a_stale_higher_epoch(tmp_path):
+    """An old run's epoch 180 left in the same prompt file must not label a new run's epoch-10 previews."""
+    d, run = str(tmp_path), "R"
+    json.dump({"10": ["current"], "180": ["old"],
+               "rounds": [[180, "20261212042237", ["old"]], [10, "20261224005000", ["current"]]]},
+              open(os.path.join(d, f".prompts_{run}.json"), "w"))
+    open(os.path.join(d, _pic(run, 10, 0, "20261224005000")), "wb").write(b"x")
+    items = {}
+
+    class H:
+        _epoch_loras = staticmethod(server.Handler._epoch_loras)
+
+        def json(self, data, code=200):
+            items.update(data)
+    server.Handler._samples(H(), d, run)
+    assert items["prompts"] == ["current"]
+    assert items["items"][0]["prompt"] == "current"
+    assert server.newest_prompts([], {"10": ["current"], "180": ["old"]}) == ["old"]
+
+
 def test_gallery_uses_the_pictures_prompt_and_redraws_when_records_land():
     src = open(APP, encoding="utf-8").read()
     fig = src[src.index("function previewFigure("):src.index("function withMode(")]
@@ -88,6 +108,28 @@ def test_gallery_uses_the_pictures_prompt_and_redraws_when_records_land():
           "cap(previewFigure({idx:0,epoch:41},['run'],null,{'41':['ep']})).a.text,"
           "cap(previewFigure({idx:0,epoch:9},['run'],null,{'41':['ep']})).a.text]))")
     assert json.loads(subprocess.check_output(["node", "-e", js], text=True)) == ["mine", "ep", "run"]
+
+
+def test_gallery_grid_labels_use_the_newest_epochs_prompts():
+    src = open(APP, encoding="utf-8").read()
+    grid = src[src.index("function previewGrid("):src.index("// the 15 s refresh:")]
+    if not shutil.which("node"):
+        pytest.skip("node not installed")
+    js = ("const el=(t,a,...k)=>({t,a,k,append(...x){this.k.push(...x);},addEventListener(){},style:{}});\n"
+          "const withMode=(f)=>f, mediaFor=()=>null, previewLabel=()=>'', starButton=()=>null;\n"
+          "class ResizeObserver { observe(){} }\n"
+          + grid + "\n"
+          "const items=[{epoch:80,idx:0,prompt:'current black',name:'a.png',strength:null},"
+          "{epoch:70,idx:0,prompt:'current black',name:'b.png',strength:null},"
+          "{epoch:80,idx:1,name:'c.png',strength:null}];\n"
+          "const g=previewGrid(items,['old tan','old white'],null,"
+          "{'80':['current black','current tan'],'180':['old tan','old white']});\n"
+          "const t=g.k[1].k[0], rows=t.k.slice(1);\n"
+          "const cap=(r)=>r.k[1].k[0].k[1].k[1].a.text;\n"
+          "console.log(JSON.stringify([rows[0].k[0].k[1].a.text,cap(rows[0]),"
+          "rows[1].k[0].k[1].a.text,cap(rows[1])]));\n")
+    assert json.loads(subprocess.check_output(["node", "-e", js], text=True)) == [
+        "current black", " · current black", "current tan", " · current tan"]
 
 
 def test_trigger_placeholder_takes_the_runs_trigger_word(tmp_path):

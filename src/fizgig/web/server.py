@@ -2759,6 +2759,20 @@ def picture_prompt(rounds, name, epoch, idx):
     return str(best[2][idx]) if best and 0 <= idx < len(best[2]) else None
 
 
+def newest_prompts(rounds, by_epoch):
+    """The prompt list for the gallery's rows: the newest recorded round's (its timestamp places it after every
+    older run sharing this name), else the newest epoch's record for runs from before rounds were kept."""
+    newest = None
+    for _epoch, ts, prompts in rounds or ():
+        if prompts and (newest is None or str(ts) >= str(newest[0])):
+            newest = (ts, prompts)
+    if newest is not None:
+        return list(newest[1])
+    if by_epoch:
+        return list(by_epoch[max(by_epoch, key=int)])
+    return None
+
+
 def epoch_prompts(sample_dir, name) -> dict:
     """The prompts each epoch's previews used, as the trainer recorded them ({"4": [prompt, ...]}); {} for runs from
     before it recorded them, which show the run's settings instead."""
@@ -4479,7 +4493,7 @@ class Handler(BaseHTTPRequestHandler):
                 mode = json.load(f) if run else None
         except (OSError, ValueError):
             mode = None
-        newest = by_epoch[max(by_epoch, key=int)] if by_epoch else None
+        newest = newest_prompts(rounds, by_epoch)
         out_dir = os.path.dirname(folder.rstrip("\\/"))
         return self.json({"items": out[:1000] if run else out[:300], "runs": runs, "epoch_prompts": by_epoch,
                           # the run's own training folder (its record): its likeness photos and Style score use it
