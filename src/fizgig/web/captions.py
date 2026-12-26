@@ -165,8 +165,10 @@ def caption_ext(ext) -> str:
 AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a"}
 
 _lock = threading.Lock()
+_spawn_lock = threading.Lock()    # one ai_captions starter at a time: a second call reuses the worker the first
+                                  # just spawned, instead of spawning its own and orphaning the first
 _st = {"state": "idle", "job": "", "done": 0, "total": 0, "ok": 0, "fail": 0, "log": [], "model": "",
-       "proc": None, "key": None, "ready": None, "job_proc": None}
+       "proc": None, "key": None, "ready": None, "job_proc": None, "unloading": None}
 
 
 def _log(line):
@@ -465,34 +467,40 @@ def _ended(result):
 
 
 def _reader(proc):
+    with _lock:
+        ready = _st.get("ready")       # this worker's own event: a newer worker's must not be woken by its lines
     for line in proc.stdout:
         line = line.rstrip()
         if not line:
             continue
+        roots = ()
         with _lock:
-            if line == "READY":
-                _st["ready"].set()
+            if _st["proc"] is not proc:
+                pass                    # a newer worker owns the state; this one's last lines are history
+            elif line == "READY":
+                if ready is not None:
+                    ready.set()
                 if _st["state"] == "loading":
                     _st["state"] = "running" if _st["job"] else "loaded"     # a queued job goes straight on
                 continue
-            if line.startswith("INFO: Downloading "):     # loading in two steps the first time (#366)
+            elif line.startswith("INFO: Downloading "):     # loading in two steps the first time (#366)
                 _st["phase"] = "downloading"
             elif line.startswith("INFO: Loading "):
                 _st["phase"] = "loading"
-            m = re.match(r"PROGRESS: (\d+) (\d+)", line)
-            if m:
-                _st["done"], _st["total"] = int(m.group(1)), int(m.group(2))
-                continue
-            if line.startswith("OK: "):
-                _st["ok"] += 1
-            elif line.startswith("FAIL: "):
-                _st["fail"] += 1
-            roots = ()
-            if line in ("DONE", "STOPPED"):
-                _st["state"] = "loaded"
-                _st["job"] = ""
-                roots, _st["crop_roots"] = _st.get("crop_roots") or (), []
-                ext = _st.get("crop_ext") or ".txt"
+            else:
+                m = re.match(r"PROGRESS: (\d+) (\d+)", line)
+                if m:
+                    _st["done"], _st["total"] = int(m.group(1)), int(m.group(2))
+                    continue
+                if line.startswith("OK: "):
+                    _st["ok"] += 1
+                elif line.startswith("FAIL: "):
+                    _st["fail"] += 1
+                if line in ("DONE", "STOPPED"):
+                    _st["state"] = "loaded"
+                    _st["job"] = ""
+                    roots, _st["crop_roots"] = _st.get("crop_roots") or (), []
+                    ext = _st.get("crop_ext") or ".txt"
         _log(line)
         if roots:                                 # detail crops: the new captions over their other sizes
             _mirror_crops(roots, ext)
@@ -502,8 +510,8 @@ def _reader(proc):
         died = _st["proc"] is proc and bool(_st["job"])
         if _st["proc"] is proc:
             _st.update(proc=None, key=None, state="idle", job="", model="")
-            if _st["ready"] is not None:
-                _st["ready"].set()                # a worker that died loading wakes its waiter
+            if ready is not None:
+                ready.set()                # a worker that died loading wakes its waiter
     if died:                                      # the worker died part way through a job
         _ended("failed")
 
@@ -557,23 +565,27 @@ def ai_captions(prefs, captioner, folder, model, task_label, instruction, max_to
                          if not only else "That file isn't there any more.")
     os.makedirs(JOB_DIR, exist_ok=True)
     key = (desc.key, json.dumps(_files(desc, captioner)), bool(clips))
-    with _lock:
-        alive = _st["proc"] is not None and _st["proc"].poll() is None
-        same = alive and _st["key"] == key
-    if alive and not same:
-        unload()
-    with _lock:
-        alive = _st["proc"] is not None and _st["proc"].poll() is None
-    if not alive:
-        cfg_path = os.path.join(JOB_DIR, "worker_config.json")
-        with open(cfg_path, "w", encoding="utf-8") as f:
-            json.dump(_worker_config(desc, captioner, clips), f)
-        proc = _popen([sys.executable, "-m", "fizgig.scripts.batch_caption", "--serve", "--config", cfg_path], prefs,
-                      stdin=True)
+    with _spawn_lock:
         with _lock:
-            _st.update(proc=proc, key=key, state="loading", model=model, ready=threading.Event(), phase="loading")
-        _log(f"Loading {model}…")
-        threading.Thread(target=_reader, args=(proc,), daemon=True).start()
+            if _st["state"] not in ("idle", "loaded"):
+                raise ValueError("A captioning job is already running. Stop it first.")
+            alive = _st["proc"] is not None and _st["proc"].poll() is None
+            same = alive and _st["key"] == key
+        if alive and not same:
+            unload()
+        with _lock:
+            alive = _st["proc"] is not None and _st["proc"].poll() is None
+        if not alive:
+            cfg_path = os.path.join(JOB_DIR, "worker_config.json")
+            with open(cfg_path, "w", encoding="utf-8") as f:
+                json.dump(_worker_config(desc, captioner, clips), f)
+            proc = _popen([sys.executable, "-m", "fizgig.scripts.batch_caption", "--serve", "--config", cfg_path],
+                          prefs, stdin=True)
+            with _lock:
+                _st.update(proc=proc, key=key, state="loading", model=model, ready=threading.Event(),
+                           phase="loading")
+            _log(f"Loading {model}…")
+            threading.Thread(target=_reader, args=(proc,), daemon=True).start()
     list_file, stop_file = os.path.join(JOB_DIR, "images.txt"), os.path.join(JOB_DIR, "stop")
     with open(list_file, "w", encoding="utf-8") as f:
         f.write("\n".join(images) + "\n")
@@ -613,7 +625,8 @@ def ai_captions(prefs, captioner, folder, model, task_label, instruction, max_to
             if proc is None or proc.poll() is not None:
                 return
         with _lock:
-            if proc is None or proc.poll() is not None or _st["proc"] is not proc:
+            # still this worker's job? an Unload in between clears it, and a replacement worker must not get it
+            if proc is None or proc.poll() is not None or _st["proc"] is not proc or not _st["job"]:
                 return
             _st["state"] = "running"
         try:
@@ -680,23 +693,40 @@ def stop():
 
 
 def unload():
-    """Quit the worker: its GPU memory is freed. Called before any training run starts."""
+    """Quit the worker: its GPU memory is freed. Called before any training run starts. Safe to call twice at once:
+    only the first ends the worker, the second sees it going and returns."""
     with _lock:
         proc, loading = _st["proc"], _st["state"] == "loading"
-    if proc is None or proc.poll() is not None:
+        if proc is None or _st.get("unloading") is proc:
+            return proc is not None
+    if proc.poll() is not None:
         return False
+    with _lock:
+        if _st["proc"] is not proc:      # replaced while we looked: that worker is not ours to end
+            return False
+        _st["unloading"] = proc
     try:
         if loading:              # downloading or loading: it reads no command until READY, so it's ended
             raise RuntimeError("still loading")
-        proc.stdin.write("QUIT\n")
-        proc.stdin.flush()
-        proc.wait(timeout=20)
+        try:
+            proc.stdin.write("QUIT\n")
+            proc.stdin.flush()
+        except (OSError, ValueError):
+            proc.wait(timeout=5)         # its stdin is shut: it is already going, collect it
+        else:
+            proc.wait(timeout=20)        # a batch in hand finishes first; after that, it is ended below
     except Exception:
         try:
             proc.kill()
         except Exception:
             pass
+        try:
+            proc.wait(timeout=5)
+        except Exception:
+            pass
     with _lock:
+        if _st.get("unloading") is proc:
+            _st["unloading"] = None
         if _st["proc"] is proc:
             _st.update(proc=None, key=None, state="idle", job="", model="")
     _log("Caption model unloaded.")

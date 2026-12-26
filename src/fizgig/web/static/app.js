@@ -11480,7 +11480,8 @@ function wireCaptions() {
   $("capInstrSave").addEventListener("click", () => saveInstr($("capInstr").value));
   $("capInstrSets").replaceChildren(capInstrSetsBar());
   $("capInstrReset").addEventListener("click", () => saveInstr(""));
-  $("capAll").addEventListener("click", () => capRun("/api/captions/ai", capJobBody()));
+  $("capAll").addEventListener("click", () => { $("capAll").disabled = true;   // at once: a double-click waits for the poll
+    capRun("/api/captions/ai", capJobBody()); });
   $("capQueue").addEventListener("click", async () => {      // this caption job, in the queue (to-do #14)
     const c = S.ctx || {}, job = c.kind === "capjob";       // a queued caption job on show: saved back in its place
     const r = await capRun("/api/queue/captions", capJobBody({ui: capUi(), ...(job ? {id: c.id} : {})}));
