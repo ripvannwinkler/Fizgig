@@ -1,0 +1,198 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Mask floor &amp; mask prior — cheat sheet</title>
+<style>
+  :root{
+    --ink:#1b1a17; --dim:#5b574f; --line:#d9d4c9; --paper:#f6f4ef; --card:#fffdf9;
+    --p:#0d6a62; --p-bg:#e6f1ef; --c:#8c4a1c; --c-bg:#f6ece2;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0}
+  body{background:var(--paper); color:var(--ink);
+    font:15px/1.45 ui-sans-serif,system-ui,-apple-system,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;
+    width:1200px; padding:38px 44px 30px;}
+  .mono{font-family:ui-monospace,"SF Mono",Menlo,Consolas,monospace; font-variant-numeric:tabular-nums}
+
+  header{display:flex; justify-content:space-between; align-items:flex-end; gap:24px;
+    border-bottom:2px solid var(--ink); padding-bottom:16px; margin-bottom:22px}
+  .kick{font-size:11px; letter-spacing:.19em; text-transform:uppercase; color:var(--dim); font-weight:700}
+  h1{margin:6px 0 6px; font-size:40px; line-height:1.05; letter-spacing:-.02em; font-weight:750}
+  .sub{font-size:14.5px; color:var(--dim); max-width:760px}
+  .ver{text-align:right; font-size:11.5px; color:var(--dim); line-height:1.5; white-space:nowrap}
+
+  .inv{display:grid; grid-template-columns:repeat(3,1fr); gap:14px; margin-bottom:22px}
+  .inv .box{background:var(--card); border:1px solid var(--line); border-radius:10px; padding:13px 15px 14px}
+  .inv .n{font-size:10.5px; font-weight:800; letter-spacing:.14em; text-transform:uppercase; color:var(--dim)}
+  .inv b{display:block; font-size:15.5px; margin:5px 0 4px; letter-spacing:-.01em}
+  .inv span{font-size:12.8px; color:var(--dim); line-height:1.42; display:block}
+  .inv code{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.4px; color:var(--ink);
+    background:#efece4; padding:1px 4px; border-radius:4px}
+
+  .panels{display:grid; grid-template-columns:1fr 1fr; gap:18px}
+  .panel{background:var(--card); border:1px solid var(--line); border-radius:14px; padding:0 0 14px; overflow:hidden}
+  .panel .top{padding:14px 18px 12px; border-bottom:1px solid var(--line)}
+  .panel.p .top{background:var(--p-bg); border-bottom-color:#cbe2df}
+  .panel.c .top{background:var(--c-bg); border-bottom-color:#e8d5c4}
+  .panel h2{margin:0; font-size:22px; letter-spacing:-.015em; font-weight:750}
+  .panel .where{font-size:12.5px; color:var(--dim); margin-top:3px}
+  .panel.p h2{color:var(--p)} .panel.c h2{color:var(--c)}
+
+  .hero{display:grid; grid-template-columns:1fr 1fr; gap:10px; padding:14px 18px 6px}
+  .hero .cell{border:1px solid var(--line); border-radius:9px; padding:9px 12px 10px; background:#fff}
+  .hero .lab{font-size:10.5px; font-weight:800; letter-spacing:.13em; text-transform:uppercase; color:var(--dim)}
+  .hero .val{font-size:38px; font-weight:780; letter-spacing:-.03em; line-height:1.05; margin-top:2px}
+  .panel.p .hero .val{color:var(--p)} .panel.c .hero .val{color:var(--c)}
+  .hero .note{font-size:11.8px; color:var(--dim); margin-top:2px; line-height:1.35}
+
+  table{width:100%; border-collapse:collapse; font-size:12.6px; margin:8px 0 0}
+  th{font-size:10px; letter-spacing:.1em; text-transform:uppercase; color:var(--dim);
+    text-align:left; padding:8px 10px 5px; border-bottom:1px solid var(--line); font-weight:800}
+  td{padding:6px 8px; border-bottom:1px solid #ece8df; vertical-align:middle}
+  tr:last-child td{border-bottom:none}
+  td.num,th.num{text-align:right}
+  .fl{font-family:ui-monospace,Menlo,Consolas,monospace; font-weight:700; font-size:13.2px}
+  .share{display:flex; align-items:center; gap:5px}
+  .share .pct{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:10.5px; color:var(--dim); width:26px; text-align:right; flex:none}
+  .bar{height:7px; border-radius:4px; background:#eceae4; position:relative; overflow:hidden; flex:1; min-width:18px}
+  .bar i{position:absolute; inset:0 auto 0 0; border-radius:4px; display:block}
+  .panel.p .bar i{background:var(--p)} .panel.c .bar i{background:var(--c)}
+
+  .rules{margin:10px 14px 0; padding:0; list-style:none; font-size:12.7px; line-height:1.42}
+  .rules li{padding:6px 18px 6px 26px; position:relative; color:#302e29; border-top:1px solid #eeebe3}
+  .rules li:first-child{border-top:none}
+  .rules li:before{content:""; position:absolute; left:8px; top:11px; width:7px; height:7px; border-radius:50%}
+  .panel.p .rules li:before{background:var(--p)} .panel.c .rules li:before{background:var(--c)}
+  .rules b{font-weight:700}
+  .rules code{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.2px; background:#efece4; padding:0 3px; border-radius:3px}
+
+  footer{margin-top:20px; border-top:1px solid var(--line); padding-top:12px;
+    display:grid; grid-template-columns:1.25fr 1fr; gap:26px; align-items:start}
+  .fx{font-size:12.4px; color:var(--dim); line-height:1.55}
+  .fx .eq{font-family:ui-monospace,Menlo,Consolas,monospace; font-size:12.6px; color:var(--ink); display:block; padding:1px 0}
+  .fx b{color:var(--ink); font-weight:700}
+  .src{font-size:11.4px; color:var(--dim); text-align:right; line-height:1.55}
+</style>
+</head>
+<body>
+
+<header>
+  <div>
+    <div class="kick">Fizgig · masked training · how it actually works in the code</div>
+    <h1>Mask floor &amp; mask prior</h1>
+    <div class="sub">The two knobs that set how much the outside of a mask counts. Values below are the weights the
+      training step really applies — measured from the implementation, not from the help text.</div>
+  </div>
+  <div class="ver">src/fizgig/dataset/masks.py · mask_weight<br>src/fizgig/families/driver.py · weighted_loss, with_prior</div>
+</header>
+
+<section class="inv">
+  <div class="box">
+    <div class="n">1 · the ratio is fixed</div>
+    <b>Inside : outside = 1 : floor</b>
+    <span>The floor is a <code>clamp(min=floor, max=1)</code> on the mask value — not a weight on the
+      background. Mask size never changes this ratio.</span>
+  </div>
+  <div class="box">
+    <div class="n">2 · the budget is fixed</div>
+    <b>The map is renormalised to mean 1 per image</b>
+    <span>The picture's total loss mass is constant. A small mask amplifies its own tokens (×2–8); a big mask
+      barely moves — so the same floor means opposite things at different sizes.</span>
+  </div>
+  <div class="box">
+    <div class="n">3 · the prior is additive</div>
+    <b>Outside, pull the LoRA back to the base model</b>
+    <span>Loss <code>+ prior × (pred − base)²</code> over <code>1 − mw</code>. Zero at LoRA init, grows with drift.
+      Independent of the floor. LoRA only, batch 1, +~50 % step time.</span>
+  </div>
+</section>
+
+<section class="panels">
+
+  <article class="panel p">
+    <div class="top">
+      <h2>Pantyhose — legs only</h2>
+      <div class="where">mask covers ~3–20 % of the frame · measured median 7.6 % on the 52-image set</div>
+    </div>
+    <div class="hero">
+      <div class="cell">
+        <div class="lab">Mask floor</div>
+        <div class="val mono">0.3</div>
+        <div class="note">for the typical &lt;10 % legs mask</div>
+      </div>
+      <div class="cell">
+        <div class="lab">Mask prior</div>
+        <div class="val mono">1</div>
+        <div class="note">2 only if the background drifts</div>
+      </div>
+    </div>
+    <table>
+      <tr><th>mask covers</th><th>floor</th><th class="num">legs ×</th><th class="num">bg ×</th><th style="width:104px">legs’ share</th></tr>
+      <tr><td><b>&lt; 10 %</b> typical</td><td class="fl">0.3</td><td class="num mono">2.8×</td><td class="num mono">0.84×</td><td><div class="share"><span class="pct">22 %</span><div class="bar"><i style="width:22%"></i></div></div></td></tr>
+      <tr><td>10–25 %</td><td class="fl">0.2</td><td class="num mono">3.1×</td><td class="num mono">0.62×</td><td><div class="share"><span class="pct">47 %</span><div class="bar"><i style="width:47%"></i></div></div></td></tr>
+      <tr><td>&gt; 25 %</td><td class="fl">0.15</td><td class="num mono">2.8×</td><td class="num mono">0.41×</td><td><div class="share"><span class="pct">69 %</span><div class="bar"><i style="width:69%"></i></div></div></td></tr>
+    </table>
+    <ul class="rules">
+      <li><b>Never below 0.15.</b> A 3–8 % mask then exceeds 5–7× per token and the background goes to zero —
+        the overfit-to-a-few-spots failure, with pose and background drift.</li>
+      <li><b>Never above 0.5</b> — the mask stops being a mask (2 : 1) and the legs lose focus.</li>
+      <li><b>With Background kept = half, drop one step</b> (0.2 / 0.15 / 0.1): thinning doubles the mask’s share.</li>
+      <li><b>Measure the real masks</b> — coverage is area-averaged onto the latent grid, so thin masks land smaller
+        than they look. Don’t eyeball it.</li>
+    </ul>
+  </article>
+
+  <article class="panel c">
+    <div class="top">
+      <h2>Character — face &amp; person</h2>
+      <div class="where">mask covers ~50–70 % of the frame</div>
+    </div>
+    <div class="hero">
+      <div class="cell">
+        <div class="lab">Mask floor</div>
+        <div class="val mono">0.1</div>
+        <div class="note">0 is also safe at this size</div>
+      </div>
+      <div class="cell">
+        <div class="lab">Mask prior</div>
+        <div class="val mono">1</div>
+        <div class="note">≈ 6× the background’s own training weight</div>
+      </div>
+    </div>
+    <table>
+      <tr><th>intent</th><th>floor</th><th>prior</th><th class="num">subj ×</th><th class="num">bg ×</th><th style="width:88px">bg’s share</th></tr>
+      <tr><td><b>default</b> — varied bg</td><td class="fl">0.1</td><td class="fl">1</td><td class="num mono">1.6×</td><td class="num mono">0.16×</td><td><div class="share"><span class="pct">6 %</span><div class="bar"><i style="width:6%"></i></div></div></td></tr>
+      <tr><td>keep the backdrop look</td><td class="fl">0.3</td><td class="fl">off</td><td class="num mono">1.4×</td><td class="num mono">0.42×</td><td><div class="share"><span class="pct">17 %</span><div class="bar"><i style="width:17%"></i></div></div></td></tr>
+      <tr><td>hard crop, no background</td><td class="fl">0</td><td class="fl">1</td><td class="num mono">1.7×</td><td class="num mono">0</td><td><div class="share"><span class="pct">0 %</span><div class="bar"><i style="width:0%"></i></div></div></td></tr>
+    </table>
+    <ul class="rules">
+      <li><b>The floor is nearly inert at this size.</b> From 0 to 1 it only moves the background between “dropped”
+        and “in”; the inside never passes ~1.7×. Stop tuning it — <b>0.1 is the number.</b></li>
+      <li><b>Prior 2 is pointless here</b> — at 0.1 the prior is already ~6× the background’s training weight.
+        With floor ≤ 0.05 you can turn it off and save the extra forward.</li>
+      <li><b>Turn Background kept off</b>: subject + ring is ~80–90 % of the frame, so there is no speed to win.</li>
+      <li><b>The mask edge is the weak point.</b> Hair and shoulder perimeter is long and the clamp lifts the
+        feathered edge. For likeness use <b>Boost the face ×2–3</b> — it multiplies on top of the mask.</li>
+    </ul>
+  </article>
+
+</section>
+
+<footer>
+  <div class="fx">
+    <b>The arithmetic behind every cell</b>
+    <span class="eq">inside = 1 / (floor + (1 − floor) · f)     outside = floor × inside</span>
+    <span class="eq">mask’s share of loss = f / (f + (1 − f) · floor)     f = mask area ÷ frame</span>
+    <span style="display:block;margin-top:5px">Both are per-token weights after the map is scaled to mean 1,
+      on the latent-patch token grid (~927 tokens at 0.25 MP).</span>
+  </div>
+  <div class="src">
+    mask floor &amp; prior · checked against the implementation<br>
+    docs/MASKED_TRAINING.md is the user guide; this sheet is the code<br>
+    values measured on training_data/pantyhose4 · 52 masks
+  </div>
+</footer>
+
+</body>
+</html>
