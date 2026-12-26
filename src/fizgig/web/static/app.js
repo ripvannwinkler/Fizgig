@@ -6158,6 +6158,18 @@ async function loadPrep() {
   maskInfo();
 }
 
+// Pictures and masks can land in the training folder while this page sits on a tab (copied in from a file manager,
+// sent from another Fizgig window). These readouts are fetched when a tab opens, so this asks the server again: a
+// browser reload used to be the only way to make the counts catch up.
+async function reloadImages() {
+  if (!S.imageFolder) return;
+  const btn = $("prepReload");
+  btn.disabled = true;
+  try {
+    await Promise.allSettled([loadDatasets(), prepSummary(), maskInfo(), lookPoll()]);
+  } finally { btn.disabled = false; }
+}
+
 // Image Prep's Make masks (fizgig/dataset/automask.py through prep_jobs.start_masks): the same job and log as a prep run
 const MASK_HINTS = {
   person: "For a person LoRA: the room and the background count far less.",
@@ -12985,6 +12997,7 @@ function showTab(name) {
     }, 250);
     again(10);
   }
+  if (name === "start" && was) loadDatasets();     // pictures may have arrived while another tab was open
   if (name === "captions") loadCaptions();
   if (name === "prep") loadPrep();
   if (name === "studio") studioOpen();
@@ -13854,6 +13867,17 @@ function wire() {
   for (const t of ["purgeData", "purgePaused"]) $(t).addEventListener("change", purgeHide);
   $("purgeBtn").addEventListener("click", purgePreview);
   $("datasetsReload").addEventListener("click", loadDatasets);
+  $("prepReload").addEventListener("click", reloadImages);
+  // Coming back to the page after adding pictures elsewhere: bring the open tab up to date. A caption box being
+  // edited is left alone (Reload captions is there for that); Image Prep's mask edits are kept by maskInfo().
+  const refreshOnReturn = debounce(() => {
+    if (document.hidden || !S.imageFolder) return;
+    const tab = activeTab();
+    if (tab === "prep") reloadImages();
+    else if (tab === "captions" && !$("captionsGrid").contains(document.activeElement)) loadCaptions();
+  }, 300);
+  document.addEventListener("visibilitychange", refreshOnReturn);
+  window.addEventListener("focus", refreshOnReturn);
   $("aboutBtn").addEventListener("click", async () => {
     $("aboutModal").classList.add("active");
     try { showAbout(await api("/api/about")); } catch (e) { /* the box still reads well without them */ }
