@@ -2295,8 +2295,10 @@ img.see-through { background: repeating-conic-gradient(var(--pic-text) 0 25%,
 
 /* LoRA Royale */
 .tab-item[data-tab="royale"] { --icon: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3 18h18l-2-10-5 4-2-7-2 7-5-4z'/%3E%3C/svg%3E"); }
-.ry-stage { position: relative; width: min(512px, 100%); margin: 10px auto 4px; background: var(--bg-deep); }
-.ry-stage img { width: 100%; display: block; }
+/* Full intrinsic size of the src image, capped at the card's width - no fixed cap (was 512px, so a
+   1536-wide render showed at a third of its size). #ryA in flow sizes the stage; #ryB stretches to it. */
+.ry-stage { position: relative; width: fit-content; max-width: 100%; margin: 10px auto 4px; background: var(--bg-deep); }
+.ry-stage img { width: auto; max-width: 100%; height: auto; display: block; }
 .ry-stage img#ryB { position: absolute; inset: 0; opacity: 0; }
 .ry-label { text-align: center; font-weight: 700; min-height: 1.4em; }
 .ry-scrub { width: calc(100% - 40px); margin: 6px 20px 4px; display: block; }
