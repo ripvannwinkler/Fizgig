@@ -29,6 +29,21 @@ def test_reload_asks_for_every_folder_readout():
     assert 'btn.disabled = true' in block and 'btn.disabled = false' in block
 
 
+def test_reload_relists_the_open_mask_editor():
+    # maskInfo() re-lists the Edit masks editor only when the folder changes or wantList is set (a mask job
+    # finishing sets it in pollPrep). A picture copied into the same folder never changed the folder, so
+    # Reload images left the editor's list stale until a full page refresh.
+    js = page_text("app.js")
+    start = js.index("async function reloadImages()")
+    block = js[start:js.index("\n}", start) + 2]
+    assert "if (S.me) S.me.wantList = true;" in block
+    assert block.index("S.me.wantList = true;") < block.index("await Promise.allSettled")
+    # and the flag really does reach meOpen() through maskInfo()'s gate
+    start = js.index("async function maskInfo()")
+    gate = js[start:js.index("const r = await api(\"/api/masks/info", start)]
+    assert "S.me.wantList" in gate and "meOpen()" in gate
+
+
 def test_returning_to_the_page_refreshes_the_open_tab():
     js = page_text("app.js")
     assert 'document.addEventListener("visibilitychange", refreshOnReturn)' in js

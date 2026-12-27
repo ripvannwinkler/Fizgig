@@ -6166,6 +6166,10 @@ async function reloadImages() {
   const btn = $("prepReload");
   btn.disabled = true;
   try {
+    // maskInfo() only re-lists the open Edit masks editor when the folder changes or wantList is set (a mask
+    // job finishing sets it there); a picture copied in to the same folder needs this, or the editor's list
+    // stays stale until the page is refreshed. maskInfo() keeps the flag while edits are unsaved.
+    if (S.me) S.me.wantList = true;
     await Promise.allSettled([loadDatasets(), prepSummary(), maskInfo(), lookPoll()]);
   } finally { btn.disabled = false; }
 }
