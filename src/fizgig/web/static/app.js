@@ -1240,6 +1240,12 @@ async function renderPresets() {
   if (list.user.length) sel.append(el("optgroup", {label: "Your presets"}, ...list.user.map((n) => el("option", {value: n, text: n}))));
   const names = [...list.builtin, ...list.user];
   sel.value = names.includes(S.values.__preset) ? S.values.__preset : "";
+  const syncDel = () => {
+    const b = $("presetDelete");
+    if (b.dataset.sure && b.dataset.sure !== sel.value) { delete b.dataset.sure; b.textContent = "Delete"; }
+    b.style.display = list.user.includes(sel.value) ? "" : "none";
+  };
+  syncDel();
   // the note a model gives one of its presets (MiniMax H3's rank 16: for larger datasets), beside the box
   const note = () => { $("presetNote").textContent = [(Object.fromEntries(S.fam.preset_notes || []))[sel.value] || "",
     S.presetBack && S.presetBack === sel.value ? "The normal view starts clean: your settings are back to this preset." : ""]
@@ -1249,6 +1255,7 @@ async function renderPresets() {
     const name = sel.value;
     S.presetBack = "";
     note();
+    syncDel();
     if (!name) return;
     S.values = (await api("/api/preset", {family: S.family, name, values: S.values})).values;
     S.values.__preset = name;
@@ -2497,6 +2504,8 @@ function queueSummary(q, r) {
   const items = q.items || [], n = items.length;
   const side = $("sideQueue"), up = $("runUpNext");
   up.style.display = n ? "" : "none";
+  $("queueHoldChk").checked = !!q.held;      // the Training tab's toggle follows the queue's held state
+  $("sideQueueHold").style.display = n && !q.held ? "" : "none";
   if (!n) {
     if (S.queueSumSig === "empty") return;
     S.queueSumSig = "empty";
@@ -11504,6 +11513,7 @@ function wireCaptions() {
     if (r && r.ok) {      // kept as the idle line (the status check would wipe it) until the next caption job or check
       if (job) c.lora = r.item.lora;
       S.cap.queuedNote = job ? `Saved to queue: ${r.item.lora}. It keeps its place.` :
+        r.held ? `Queued: ${r.item.lora}. The queue is held - nothing starts until you press Start queue.` :
         `Queued: ${r.item.lora}. It runs when the queue gets to it; queue the run after it.`;
       $("capStatus").textContent = S.cap.queuedNote;
       pollRun();
@@ -13756,6 +13766,23 @@ function wire() {
   dropIntoTraining("tab-prep", () => loadPrep());
   dropIntoTraining("tab-captions", () => loadCaptions());
   $("presetSave").addEventListener("click", presetSaveOpen);
+  $("presetDelete").addEventListener("click", async () => {      // Delete asks twice, like Clear queue and Stop
+    const b = $("presetDelete"), name = $("presets").value;
+    if (!name) return;
+    if (!b.dataset.sure) {
+      b.dataset.sure = name; b.textContent = `Delete ${name}?`;
+      setTimeout(() => { if (b.dataset.sure === name) { delete b.dataset.sure; b.textContent = "Delete"; } }, 4000);
+      return;
+    }
+    delete b.dataset.sure; b.textContent = "Delete";
+    try {
+      await api("/api/preset/delete", {family: S.family, name});
+      if (S.values.__preset === name) S.values.__preset = "";   // the form keeps its settings; the pick goes
+      saveState();
+      await renderPresets();
+      $("runStatus").textContent = `Deleted the preset ${name}.`;
+    } catch (e) { $("runStatus").textContent = e.message; }
+  });
   $("btnTrainMaps").addEventListener("click", async () => {      // the same view as Runs & outputs, for the run going now
     const box = $("runTrainMaps"), id = S.run && S.run.history_id;
     if (!id) return;
@@ -14039,8 +14066,10 @@ function wire() {
         // (#386: it used to become the queued run, and only the pill led back to queue another)
         // position 0: nothing was training, so the server started it straight away
         showProblems([], ed ? `Saved: queued run ${r.position} has these settings now.` :
-          (r.position ? `Added to the queue as number ${r.position}` + (before ? `: it starts after ${before}` +
-            (eta ? ` (about ${eta})` : "") : ": it starts as soon as nothing else is training") + ". " +
+          (r.position ? `Added to the queue as number ${r.position}` +
+            (r.held ? ": the queue is held - nothing starts until you press Start queue" :
+              before ? `: it starts after ${before}` + (eta ? ` (about ${eta})` : "") :
+              ": it starts as soon as nothing else is training") + ". " +
             "To change this one, use the pill or Edit in the queue. " : "Nothing else was training, so it has started. ") +
           "To queue another, pick its training folder and name, then Add to queue again.");
         await pollRun();
@@ -14091,6 +14120,14 @@ function wire() {
   $("sideQueueStart").addEventListener("click", (e) => {
     e.stopPropagation();                          // starts it; the panel's own click opens the queue
     api("/api/queue/start", {}).then(pollRun).catch((er) => showProblems([er.message]));
+  });
+  $("sideQueueHold").addEventListener("click", (e) => {
+    e.stopPropagation();                          // holds it; the panel's own click opens the queue
+    api("/api/queue/hold", {}).then(pollRun).catch((er) => showProblems([er.message]));
+  });
+  $("queueHoldChk").addEventListener("change", () => {      // Hold queue: arm it (even an empty queue) or drop it -
+    api($("queueHoldChk").checked ? "/api/queue/hold" : "/api/queue/unhold", {}).then(pollRun)
+      .catch((e) => showProblems([e.message]));              // dropping the hold starts nothing
   });
   $("btnPause").addEventListener("click", () => start("/api/pause"));
   // Stop asks twice, like Pause's second press: the first turns it into "Confirm stop" for 30 s

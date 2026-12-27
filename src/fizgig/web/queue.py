@@ -145,11 +145,12 @@ def move(item_id, delta):
             _save()
 
 
-def hold(reason, for_pause=False):
-    """for_pause: held for a paused run, which the queue waits for - it carries on after that run finishes."""
+def hold(reason, for_pause=False, force=False):
+    """for_pause: held for a paused run, which the queue waits for - it carries on after that run finishes.
+    force: hold an empty queue too - the Training tab's Hold queue arms it before anything is added."""
     with _lock:
         _cancel_timer()
-        if _q["items"]:
+        if _q["items"] or force:
             _q.update(held=True, reason=reason, waiting="", for_pause=for_pause)
 
 

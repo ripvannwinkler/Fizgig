@@ -139,6 +139,7 @@
           <div class="side-queue-list" id="sideQueueList"></div>
           <div class="side-queue-held" id="sideQueueHeld"></div>
           <button class="btn btn-sm btn-primary" id="sideQueueStart" style="display:none">Start queue</button>
+          <button class="btn btn-sm" id="sideQueueHold" style="display:none" title="Hold the queue: runs you add wait here until you press Start queue">Hold queue</button>
           <span class="side-queue-open">Manage the queue ›</span>
         </div>
         <div class="gpu-monitor" id="statusBar"></div>
@@ -830,6 +831,7 @@
             <div class="card-content"><div class="field-row preset-row">
               <select id="presets" class="w-combo preset-select"></select>
               <button class="btn" id="presetSave">Save preset…</button>
+              <button class="btn btn-danger" id="presetDelete" style="display:none" title="Delete the preset of yours that is picked: asks again before it goes">Delete</button>
               <span class="field-hint" id="presetNote"></span>
               <span class="field-hint">Ready-made settings for this model, then any you saved: picking one fills
                 the form below.</span>
@@ -855,6 +857,7 @@
                 <button class="btn" id="btnCheck" title="Runs Start's checks without starting: lists anything missing or wrong, else the stages a run would go through">Check settings</button>
                 <button class="btn btn-primary" id="btnStart">Start Training</button>
                 <button class="btn" id="btnQueue" title="Checked like Start, then lined up: it starts when the runs before it finish">Add to queue</button>
+                <label class="checkbox-label" id="queueHoldBox" title="Hold queue: runs you add line up but don't start - nothing moves until you press Start queue. For batching jobs to run when you step away from the computer. Ticking it holds the queue even when it's empty."><input type="checkbox" id="queueHoldChk"> Hold queue</label>
                 <button class="btn btn-warning" id="btnPause">Pause</button>
                 <button class="btn" id="btnSampleNow" style="display:none" title="Make the previews now, after the current training step, without waiting for the epoch to end">Sample now</button>
                 <button class="btn btn-lilac is-off" id="btnImageLoss" style="display:none" title="Each training image's loss by epoch, against the rest of the dataset: which images are still being learned, which are done, and what the loss watch decided about each">Per-image loss</button>
@@ -1945,7 +1948,9 @@
             <div class="card-desc">Runs lined up here, in order: <b>Add to queue</b> beside Start on the Training tab
               puts one here, and so does Continue on a run below while another trains. <b>Add to queue</b> on the
               Captions tab puts an AI caption job here, to caption a folder before the run after it. Each starts when the one before
-              it finishes; one that fails, is stopped or pauses holds the queue until you press Start queue.</div>
+              it finishes; one that fails, is stopped or pauses holds the queue until you press Start queue. <b>Hold queue</b>
+              (on the Training tab or here) lines runs up without starting any of them - press Start queue when you're
+              ready for the batch to run.</div>
             <div class="card-content">
               <div class="field-hint" id="webQueueState"></div>
               <div id="webQueueList" class="checkpoint-list"></div>

@@ -4930,6 +4930,19 @@ class Handler(BaseHTTPRequestHandler):
                               {k: v for k, v in vals.items() if not str(k).startswith("__") and k != "H3_TRAIN_BASE"},
                               f, indent=4)
                 return self.json({"ok": True, "user": user_presets(desc)})
+            if path == "/api/preset/delete":            # Delete: one of the user's own presets for this model
+                desc = _preset_family(b.get("family", ""))
+                name = str(b.get("name") or "").strip()
+                if desc is None:
+                    return self.json({"error": "unknown family"}, 400)
+                if not name or any(c in name for c in '<>:"/\\|?*') or name in (".", ".."):
+                    return self.json({"error": 'A preset name can\'t be empty or hold < > : " / \\ | ? *'}, 400)
+                if name in [n for n, _ in (desc.presets or ())]:      # a built-in is code, not a file: not deletable
+                    return self.json({"error": f"{name} is a built-in preset: it can't be deleted."}, 400)
+                path_ = os.path.join(PRESETS_DIR, desc.gui_label, name + ".json")
+                if os.path.isfile(path_):
+                    os.remove(path_)
+                return self.json({"ok": True, "user": user_presets(desc)})
             if path in ("/api/caption_set", "/api/caption_set/save", "/api/caption_set/delete",
                         "/api/caption_set/rename"):
                 try:
@@ -5061,7 +5074,8 @@ class Handler(BaseHTTPRequestHandler):
                         _run["state"] not in ("starting", "running")
                 if idle and not webqueue.status()["held"]:
                     webqueue.start_next(_queue_starter)          # nothing running: it starts now (or waits, saying why)
-                return self.json({"ok": True, "id": item["id"], "position": len(webqueue.status()["items"])})
+                return self.json({"ok": True, "id": item["id"], "position": len(webqueue.status()["items"]),
+                                  "held": webqueue.status()["held"]})
             if path == "/api/runs/notes":
                 history.set_notes(str(b.get("id") or ""), str(b.get("text") or ""))
                 return self.json({"ok": True})
@@ -5087,7 +5101,10 @@ class Handler(BaseHTTPRequestHandler):
                 webqueue.release(_queue_starter)
                 return self.json({"ok": True})
             if path == "/api/queue/hold":
-                webqueue.hold("Held by you. Press Start queue to carry on.")
+                webqueue.hold("Held by you. Press Start queue to carry on.", force=True)   # arms even an empty queue
+                return self.json({"ok": True})
+            if path == "/api/queue/unhold":                    # Hold queue unticked: no longer held, nothing started
+                webqueue.unhold()
                 return self.json({"ok": True})
             if path == "/api/runs/delete":              # Delete run: asks first (confirm false = what it'd delete)
                 if b.get("keep"):           # Delete, keep the newest 5 epochs ("all": every epoch) - their files stay
@@ -5389,7 +5406,7 @@ class Handler(BaseHTTPRequestHandler):
                     return self.json({"ok": True, "item": {"id": b["id"], "lora": label}, "saved": True})
                 item = webqueue.add_captions(body, folder, label)
                 webqueue.start_next(_queue_starter)      # starts now if nothing else is using the GPU (and the queue isn't held)
-                return self.json({"ok": True, "item": item})
+                return self.json({"ok": True, "item": item, "held": webqueue.status()["held"]})
             if path == "/api/captions/ai":
                 return self.json(_start_ai_captions(b))
             if path == "/api/studio/save_output":
