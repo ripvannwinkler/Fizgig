@@ -10,7 +10,7 @@ def test_models_lists_only_remote_api_captioners():
     ms = sample_gen.models()
     assert ms and all("key" in m and "label" in m for m in ms)
     keys = {m["key"] for m in ms}
-    assert "llama_swap_qwen38_27b" in keys
+    assert all(k.startswith("llama_swap_") for k in keys)      # every remote captioner is a llama-swap lane
     assert "qwen3vl" not in keys
 
 

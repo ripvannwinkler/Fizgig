@@ -1385,14 +1385,32 @@ function captionerCard() {
     "On a card with less memory than it needs, it keeps what fits and streams the rest from system RAM (slower)."),
     row, note);
 
-  // 3. the Captions tab's other models
+  // 3. the llama-swap server the Captions and Samples tabs' remote models fill from
+  const lsInput = el("input", {type: "text", class: "w-path", value: S.set.llama_swap_url || "",
+    placeholder: "http://127.0.0.1:8090/v1"});
+  const lsNote = el("div", {class: "field-hint", text: ""});
+  lsInput.addEventListener("change", async () => {
+    try {
+      await api("/api/prefs", {changes: {llama_swap_url: lsInput.value.trim()}});
+      S.set.llama_swap_url = lsInput.value.trim();
+      lsNote.textContent = "Saved.";
+      captionModelsChanged();          // the Captions tab's model menu refills from the server
+    } catch (e) { lsNote.textContent = e.message; }
+  });
+  const llamaSwap = el("div", {class: "pref-file"}, ...sub("llama-swap server",
+    "Where the Captions tab's and Samples tab's llama-swap models come from: the model menu fills from this server's " +
+    "own list of vision models, so adding or renaming a lane there needs no edit in Fizgig. Empty is Fizgig's " +
+    "default, http://127.0.0.1:8090/v1."),
+    el("div", {class: "field-row"}, el("span", {class: "field-label", text: "Server URL:"}), lsInput), lsNote);
+
+  // 4. the Captions tab's other models
   const list = el("div", {class: "cap-pref-list"});
   const others = el("div", {class: "pref-file"}, ...sub("Other captioning models",
     "For the Captions tab only: auto-recaption doesn't use them. Each downloads itself the first time you caption " +
     "with it, or download it here first, to have it ready or to caption without internet."), list);
   captionerOthersDraw(list, g.others || []);
   return el("div", {class: "section-card"}, el("div", {class: "card-title"}, el("span", {text: "Captioning models"})),
-    el("div", {class: "card-content"}, main, bigger, others));
+    el("div", {class: "card-content"}, main, bigger, llamaSwap, others));
 }
 
 // a row per other captioner: what it's for, its size, and Download / its progress / Downloaded

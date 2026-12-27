@@ -166,7 +166,8 @@ def _download_first(desc, files) -> None:
 def _load_state_from_config(config: dict, device: str) -> CaptionState:
     """config: {"captioner": a registry key, "files": {"path"} for one whose file Preferences holds, "include_video"}."""
     from fizgig import captioners
-    desc = captioners.get(config.get("captioner") or "")
+    desc = captioners.get(config.get("captioner") or "",
+                          str((config.get("files") or {}).get("base_url") or ""))
     if desc is None:
         raise ValueError(f"unknown captioner {config.get('captioner')!r}")
     if isinstance(desc.files, captioners.HFRepo):

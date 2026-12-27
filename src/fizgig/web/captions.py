@@ -206,9 +206,15 @@ def _overrides(prefs):
     return out
 
 
-def _offered(captioner):
-    """The registry's captioners the Captions tab can use now: one whose file Preferences holds needs it set."""
-    return [d for d in _captioners.CAPTIONERS
+def llama_swap_url(prefs) -> str:
+    """The llama-swap server's URL for this page (Preferences' llama_swap_url, else Fizgig's default)."""
+    return _captioners.llama_swap_url(prefs)
+
+
+def _offered(captioner, url=""):
+    """The captioners the Captions tab can use now: the registry's, the llama-swap ones filled from the server,
+    and one whose file Preferences holds needs it set."""
+    return [d for d in _captioners.offered_captioners(url)
             if not (isinstance(d.files, _captioners.PrefFile) and d.files.pref == "captioner" and not captioner)]
 
 
@@ -225,7 +231,7 @@ def options(prefs, captioner, secondary=""):
     custom_builtin = tasks[default][1]
     qwen.append({"key": "custom", "label": CUSTOM_TASK, "tokens": tasks[default][2], "builtin": custom_builtin,
                  "instruction": str(ovr.get("custom") or "").strip() or custom_builtin, "edited": bool(ovr.get("custom"))})
-    offered = _offered(captioner)
+    offered = _offered(captioner, _captioners.llama_swap_url(prefs))
     qwen_label = _captioners.get(QWEN_KEY).label
     return {"models": [d.label for d in offered],
             "captioners": [{"label": d.label, "key": d.key, "kind": d.kind, "instruction": d.instruction,
@@ -398,9 +404,9 @@ def add_text(folder, start, end, trigger, apply, ext=".txt", each_line=False):
 
 
 # ---- the AI worker -------------------------------------------------------------------------------------------
-def need_gb(model) -> float:
+def need_gb(model, url="") -> float:
     """What a captioner needs on the card (its description), for the check beside a running run."""
-    d = _captioners.get(model)
+    d = _captioners.get(model, url)
     return d.vram_gb if d else 8.0
 
 
@@ -541,11 +547,11 @@ def ai_captions(prefs, captioner, folder, model, task_label, instruction, max_to
     picture, #300). first_line: a re-caption of a file with several lines writes its first line and keeps the rest.
     revise (#466): a captioner that follows instructions is handed each file's caption to correct against the picture,
     so every file is captioned whatever overwrite says (one with no caption yet, from scratch); not with add_line."""
-    revise = bool(revise) and not add_line and bool(getattr(_captioners.get(model), "instruction", None))
+    revise = bool(revise) and not add_line and bool(getattr(_captioners.get(model, _captioners.llama_swap_url(prefs)), "instruction", None))
     overwrite = bool(overwrite) or revise
     if _busy():
         raise ValueError("A captioning job is already running. Stop it first.")
-    desc = _captioners.get(model)
+    desc = _captioners.get(model, _captioners.llama_swap_url(prefs))
     if desc is None:
         raise ValueError(f"Unknown caption model: {model}")
     if isinstance(desc.files, _captioners.PrefFile) and not captioner:

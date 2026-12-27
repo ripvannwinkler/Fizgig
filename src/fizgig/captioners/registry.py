@@ -101,6 +101,10 @@ CAPTIONERS = (
         key="qwen3vl", label="Qwen3-VL (Krea 2 text encoder, or the secondary captioning model)", kind="sentences",
         module="fizgig.captioners.qwen3vl:Qwen3VLCaptioner", files=PrefFile("captioner"),
         licence="Apache-2.0", vram_gb=8.0, instruction=True, frames=8),
+    # The four llama-swap entries below are a curated seed: their labels, hints and token headroom. Fizgig fills the
+    # rest of the menu from the server's own /v1/models list (offered_captioners in fizgig/captioners/__init__.py),
+    # so a lane added or renamed in llama-swap's config needs no edit here; an entry whose model the server no longer
+    # lists drops out of the menu while it is reachable.
     CaptionerDescription(
         key="llama_swap_qwen38_27b", label="llama-swap: Qwen3.8-27B Quasar (GPU 0)", kind="sentences",
         module=_LLAMA_SWAP,

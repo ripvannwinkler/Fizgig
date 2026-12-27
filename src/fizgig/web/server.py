@@ -480,7 +480,8 @@ def set_folder_lora_name(folder, name):
 # the Preferences settings Reset to defaults puts back (the model files are never reset)
 SETTING_PREFS = ("lora_output_dir", "profiles_dir", "cache_dir", "studio_outputs_dir", "input_lora_dir", "input_ref_dir",
                  "inference_blocks_to_swap", "inference_int8", "inference_sageattention", "lan_discovery", "update_check",
-                 "native_file_window", "pin_block_swap", "send_only_block_swap", "rocm_conv_bands", "rocm_miopen")
+                 "native_file_window", "pin_block_swap", "send_only_block_swap", "rocm_conv_bands", "rocm_miopen",
+                 "llama_swap_url")
 
 
 def load_prefs() -> dict:
@@ -2359,7 +2360,7 @@ def _start_ai_captions(b):
     prefs, folder, clips, photos, _ = _caption_args(b)
     cap = captioner_for(prefs)
     model = str(b.get("model") or "")
-    _caption_gpu_check(captions.need_gb(model))
+    _caption_gpu_check(captions.need_gb(model, captions.llama_swap_url(prefs)))
     inside = {os.path.abspath(f) for f in captions.with_crops(folder)}
     only = [p for p in (b.get("only") or []) if os.path.dirname(os.path.abspath(p)) in inside]
     return captions.ai_captions(
@@ -3894,7 +3895,8 @@ class Handler(BaseHTTPRequestHandler):
             return self.json({"builtin": built, "user": [n for n in user_presets(desc) if n not in built]})
         if path == "/api/prompt_sets":           # the Samples tab's saved prompt sets (+ remote models for Generate)
             from fizgig.web import sample_gen
-            return self.json({"sets": prompt_sets(), "gen_models": sample_gen.models()})
+            return self.json({"sets": prompt_sets(),
+                              "gen_models": sample_gen.models(captions.llama_swap_url(load_prefs()))})
         if path == "/api/caption_sets":          # the Captions tab's saved instructions
             return self.json({"sets": caption_sets()})
         if path == "/api/runs/next_name":           # the next free name for another run of the same thing (name_2)
@@ -4988,6 +4990,7 @@ class Handler(BaseHTTPRequestHandler):
                         trigger=trig,
                         ext=ext,
                         extra=str(b.get("extra") or ""),
+                        url=captions.llama_swap_url(load_prefs()),
                     ))
                 except (ValueError, RuntimeError) as e:
                     return self.json({"error": str(e)}, 400)

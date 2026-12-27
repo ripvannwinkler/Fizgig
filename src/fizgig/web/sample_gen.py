@@ -17,17 +17,19 @@ _LEAD_NUM_RE = re.compile(r"^\s*(?:\d+[.)]\s*|[-*•]\s*)")
 _MAX_SAMPLES = 24
 
 
-def models() -> list[dict]:
-    """Registered RemoteAPI captioners that can generate sample prompts over HTTP (0 GB on Fizgig's GPU)."""
-    return [{"key": d.key, "label": d.label} for d in captioners.CAPTIONERS if isinstance(d.files, RemoteAPI)]
+def models(url: str = "") -> list[dict]:
+    """RemoteAPI captioners that can generate sample prompts over HTTP (0 GB on Fizgig's GPU), the llama-swap ones
+    filled from the server's own model list."""
+    return [{"key": d.key, "label": d.label} for d in captioners.offered_captioners(url)
+            if isinstance(d.files, RemoteAPI)]
 
 
-def _resolve_model(key_or_label: str):
-    """Pick a RemoteAPI captioner by key/label, or default to the first registered one."""
-    d = captioners.get(key_or_label) if key_or_label else None
+def _resolve_model(key_or_label: str, url: str = ""):
+    """Pick a RemoteAPI captioner by key/label, or default to the first offered one."""
+    d = captioners.get(key_or_label, url) if key_or_label else None
     if d is not None and isinstance(d.files, RemoteAPI):
         return d
-    for cand in captioners.CAPTIONERS:
+    for cand in captioners.offered_captioners(url):
         if isinstance(cand.files, RemoteAPI):
             return cand
     raise ValueError("No llama-swap / remote captioner is configured.")
@@ -149,7 +151,7 @@ def _build_prompt(samples: list[str], count: int, trigger: str, extra: str) -> s
 
 
 def generate(folder: str, *, count: int = 3, model: str = "", trigger: str = "", ext: str = ".txt",
-             extra: str = "") -> dict:
+             extra: str = "", url: str = "") -> dict:
     """Generate `count` caption-style prompts + 1 wildcard flexibility prompt from `folder`'s captions."""
     count = max(1, min(12, int(count or 3)))
     if not folder or not os.path.isdir(folder):
@@ -160,7 +162,7 @@ def generate(folder: str, *, count: int = 3, model: str = "", trigger: str = "",
         raise ValueError(f"No caption files ({web_captions.caption_ext(ext)}) found in the training folder yet. "
                          "Caption a few images first so I can match their style.")
 
-    desc = _resolve_model(model)
+    desc = _resolve_model(model, url)
     api: RemoteAPI = desc.files
     trigger = str(trigger or "").strip().rstrip(",").strip()
     prompt_text = _build_prompt(samples, count, trigger, extra)
