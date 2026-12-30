@@ -23,6 +23,9 @@ With several people in a picture, "subject_only" keeps just the one whose face m
 baselines (AdaFace, as the filter scores them): the person outline is split into figures - each pixel goes to the face
 nearest it inside its own connected shape - and the figure around the best-matching face is kept.
 
+With the high-detail option, BiRefNet's 1024px person matte replaces U2-Net's 320px outline; MediaPipe still labels
+the parts, so all eight kinds work, and a guided filter snaps the soft edges to the picture's own boundaries.
+
 Masks are written beside their pictures as photo-masklabel.png (dataset/masks.py), never over an existing one unless
 asked: a mask someone painted by hand stays."""
 import hashlib
@@ -160,12 +163,20 @@ class Segmenter:
         return full[oy:oy + img.height, ox:ox + img.width]
 
     @classmethod
-    def load(cls, models_dir, log=print):
-        """The segmenter with its person-outline model, when the outline model's runtime is here - else just
-        the multiclass model."""
+    def load(cls, models_dir, log=print, matte=""):
+        """The segmenter with its person outline: BiRefNet's high-detail matte when one is chosen (falling back to
+        U2-Net if it can't load), else U2-Net when its runtime is here, else the multiclass model alone."""
         seg = cls(ensure_model(models_dir, log))
-        seg.outline = None
-        if outline_available():
+        seg.outline, seg.matte = None, ""
+        if matte:
+            from fizgig.dataset import birefnet
+            try:
+                if birefnet.available():
+                    seg.outline = birefnet.MatteSegmenter(birefnet.ensure_model(models_dir, matte, log))
+                    seg.matte = matte
+            except Exception as e:
+                log(f"  BiRefNet ({matte}) not loaded ({e}) - using the U2-Net outline\n")
+        if seg.outline is None and outline_available():
             try:
                 seg.outline = OutlineSegmenter(ensure_outline_model(models_dir, log))
             except Exception as e:
@@ -281,6 +292,47 @@ def keep_figure(mask, person, faces, keep):
     return mask * grown
 
 
+def refine_mask(mask, img):
+    """A guided filter: the picture's own edges straighten a soft matte's boundary without eating fine detail.
+    Guided filtering needs no extra package (cv2.boxFilter), and works on the soft values - not a binary cut."""
+    import cv2
+    guide = np.asarray(img.convert("L"), np.float32) / 255.0
+    src = np.asarray(mask, np.float32)
+    k = (17, 17)
+    mean_g = cv2.boxFilter(guide, cv2.CV_32F, k)
+    mean_s = cv2.boxFilter(src, cv2.CV_32F, k)
+    var_g = cv2.boxFilter(guide * guide, cv2.CV_32F, k) - mean_g * mean_g
+    cov = cv2.boxFilter(guide * src, cv2.CV_32F, k) - mean_g * mean_s
+    a = cov / (var_g + 0.02)
+    b = mean_s - a * mean_g
+    return np.clip(cv2.boxFilter(a, cv2.CV_32F, k) * guide + cv2.boxFilter(b, cv2.CV_32F, k), 0.0, 1.0)
+
+
+def preview(folder, kind, models_dir, matte="", shown=(), n=2, side=320):
+    """Two pictures with the mask that WOULD be made tinted over them, and nothing written: ([(name, PIL, cover),
+    ...], next round's names or None). The same masking as make_folder, minus the save."""
+    from fizgig.dataset import birefnet, sammask
+    if matte and not birefnet.find_model(models_dir, matte):
+        raise ValueError("Download the high-detail model on the masks card first.")
+    seg = Segmenter.load(models_dir, log=lambda _t: None, matte=matte)
+    pics, fresh = sammask.preview_pictures(folder, shown, n)
+    out = []
+    for p in pics:
+        with Image.open(p) as im:
+            img = flatten(upright(im))
+        outline = seg.outline.mask(img) if seg.outline is not None else None
+        m = kind_mask(seg.classes(img), outline, kind)
+        if matte and seg.matte:
+            m = refine_mask(m, img)
+        pixels = np.asarray(img).astype(np.float32)
+        tint = np.array([90, 170, 255], np.float32)
+        tinted = np.where(m[..., None] > 0.5, pixels * 0.45 + tint * 0.55, pixels * 0.3)
+        pic = Image.fromarray(tinted.clip(0, 255).astype(np.uint8))
+        pic.thumbnail((side, side))
+        out.append((os.path.basename(p), pic, float(m.mean())))
+    return out, fresh
+
+
 def pictures(folder):
     """The pictures in a folder, in every format training reads (.avif included), masks left out."""
     from fizgig.dataset.image_dataset import IMAGE_EXTENSIONS
@@ -290,11 +342,11 @@ def pictures(folder):
                   if os.path.splitext(low)[1] in exts and not is_mask_file(low))
 
 
-def make_folder(folder, kind, models_dir, *, overwrite=False, subject=None, detector=None, log=print):
+def make_folder(folder, kind, models_dir, *, overwrite=False, subject=None, detector=None, log=print, matte=""):
     """Write a mask for every picture in a folder. subject: (embed(PIL crop) -> vector or None, baseline vectors) to
     keep only the matching person in pictures with several faces; detector: a face finder (detect_from_pil).
-    Returns {"made", "kept", "skipped", "no_person"}."""
-    seg = Segmenter.load(models_dir, log)
+    matte: a BiRefNet checkpoint key for high-detail outlines instead of U2-Net's. Returns the counts."""
+    seg = Segmenter.load(models_dir, log, matte=matte)
     counts = {"made": 0, "kept": 0, "skipped": 0, "no_person": 0}
     pics = pictures(folder)
     from fizgig.dataset.masks import stop_here
@@ -338,6 +390,8 @@ def make_folder(folder, kind, models_dir, *, overwrite=False, subject=None, dete
                 best = int(np.argmax(scores))
                 m = keep_figure(m, person, faces, best)
                 note = f" (kept 1 of {len(faces)} people: the best match, {scores[best] * 100:.0f}%)"
+        if matte and seg.matte:
+            m = refine_mask(m, img)
         if float(m.mean()) < MIN_COVER:
             log(f"  {name}: nothing of that kind found{note} - no mask written (it trains as normal)\n")
             counts["no_person"] += 1

@@ -434,9 +434,21 @@
                 <div class="field-hint" id="maskInfo"></div>
                 <div class="mask-step">1. How the masks are made</div>
                 <input type="checkbox" id="maskSam" hidden>
-                <span class="seg" id="maskMethod"><button class="btn" data-sam="0">Person finder</button><button
+                <input type="checkbox" id="maskMatte" hidden>
+                <span class="seg" id="maskMethod"><button class="btn" data-sam="0" data-matte="0">Person finder</button><button
+                  class="btn" data-sam="0" data-matte="1">High-detail person finder</button><button
                   class="btn" data-sam="1">SAM 3.1: from words</button></span>
                 <div class="field-hint" id="maskMethodHint"></div>
+                <div class="mask-sam-state" id="maskMatteBox" style="display:none">
+                  <div class="field-row"><span class="field-label">Outline model:</span>
+                    <select id="maskMatteModel"></select></div>
+                  <div class="field-row"><span class="field-hint" id="maskMatteState"></span></div>
+                  <div class="field-hint">BiRefNet's 1024px matte keeps hair and fine edges that the 320px outline
+                    loses; the six part choices below still apply. Runs on the CPU, a few seconds a picture.</div>
+                  <div class="field-row"><button class="btn" id="maskMattePreview">Preview on 2 random pictures</button>
+                    <span class="field-hint" id="maskMattePrevState"></span></div>
+                  <div class="mask-sam-previews" id="maskMattePreviews"></div>
+                </div>
                 <div class="mask-sam-state" id="maskSamState" style="display:none"></div>
                 <div class="mask-step">2. What the masks show</div>
                 <div id="maskSamBox" style="display:none">

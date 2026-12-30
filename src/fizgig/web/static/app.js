@@ -6222,13 +6222,18 @@ async function maskInfo() {
   if (!$("maskKinds").childElementCount) {
     const sv = S.prepSaved || {};
     $("maskSam").checked = !!sv.maskSam;
+    $("maskMatte").checked = !!sv.maskMatte;
     if (sv.maskSamInclude != null) $("maskSamInclude").value = sv.maskSamInclude;
     if (sv.maskSamExclude != null) $("maskSamExclude").value = sv.maskSamExclude;
     $("maskMethod").querySelectorAll("button").forEach((b) => b.addEventListener("click", () => {
-      $("maskSam").checked = b.dataset.sam === "1"; maskSamSave(); maskShow(S.prep.maskOpts || r); }));
+      $("maskSam").checked = b.dataset.sam === "1";
+      $("maskMatte").checked = b.dataset.matte === "1";
+      maskSamSave(); maskShow(S.prep.maskOpts || r); }));
     $("maskSamInclude").addEventListener("change", maskSamSave);
     $("maskSamExclude").addEventListener("change", maskSamSave);
     $("maskSamPreview").addEventListener("click", maskSamPreview);
+    $("maskMatteModel").addEventListener("change", () => { maskSamSave(); maskShow(S.prep.maskOpts || r); });
+    $("maskMattePreview").addEventListener("click", maskMattePreview);
     const saved = (S.prepSaved || {}).maskKind || "person";
     for (const [k, label] of Object.entries(r.kinds)) {
       $("maskKinds").append(el("label", {class: "radio-label"}, el("input", {type: "radio", name: "maskKind", value: k,
@@ -6248,14 +6253,19 @@ function downloadFailedText(err) {
 // SAM 3.1 on the masks card: words instead of the person finder's choices; its file is downloaded from here
 function maskSamShow(r) {
   const on = $("maskSam").checked, sam = r.sam || {}, f = sam.fetch || {};
+  const matte = $("maskMatte").checked && !on;
   $("maskSamBox").style.display = on ? "" : "none";
+  $("maskMatteBox").style.display = matte ? "" : "none";
   $("maskKinds").style.display = on ? "none" : "";
-  $("maskMethod").querySelectorAll("button").forEach((b) => b.classList.toggle("active", (b.dataset.sam === "1") === on));
+  $("maskMethod").querySelectorAll("button").forEach((b) => b.classList.toggle("active",
+    on === (b.dataset.sam === "1") && matte === (b.dataset.matte === "1")));
   $("maskMethodHint").textContent = on ? "Meta's Segment Anything: type what to mask (\"person\", \"hair\", " +
-    "\"the dog\") and it finds it, with sharper edges. A 1.75 GB download, once; it runs on the GPU." :
+    "\"the dog\") and it finds it, with sharper edges. A 1.75 GB download, once; it runs on the GPU." : matte ?
+    "BiRefNet's high-detail person matte: pick a part of the person below. A sharper outline, still on the CPU." :
     "The person finder: pick a part of the person below. Quick, on the CPU. For an object, an animal or anything else, use SAM 3.1.";
   $("maskRunHint").textContent = on ? "It runs on the GPU, a fraction of a second a picture once loaded (several " +
-    "seconds a picture without a GPU). Make masks when nothing is training." :
+    "seconds a picture without a GPU). Make masks when nothing is training." : matte ?
+    "It runs on the CPU, a few seconds a picture once BiRefNet is here (224 MB lite, 973 MB portrait)." :
     "It runs on the CPU, a fraction of a second a picture. The first time, it downloads Google's person finder (16 MB) and a person-outline model (168 MB).";
   const st = $("maskSamState");
   st.style.display = on ? "" : "none";
@@ -6273,6 +6283,51 @@ function maskSamShow(r) {
         " Needed once, before the first masks."}));
   }
   $("maskSamPreview").disabled = !on || !sam.path || !r.pictures || S.prep.running;
+  maskMatteShow(r);
+}
+const maskShots = (host, pics) => host.replaceChildren(...pics.map((p) => el("figure", {class: "mask-sam-shot"},
+  el("img", {src: p.src, alt: p.name}),
+  el("figcaption", {text: p.cover ? `${p.name} · ${Math.round(p.cover * 100)}% masked` : `${p.name} · nothing found`}))));
+
+// The high-detail person finder: BiRefNet's matte instead of U2-Net's 320px outline, with the same part choices
+function maskMatteShow(r) {
+  const matte = (r.matte || {}).variants || {};
+  const sel = $("maskMatteModel");
+  if (!sel.childElementCount) {
+    for (const [k, v] of Object.entries(matte)) sel.append(el("option", {value: k, text: v.label}));
+    sel.value = (S.prepSaved || {}).maskMatteModel || r.matte.default;
+  }
+  const v = matte[sel.value] || {}, f = v.fetch || {}, st = $("maskMatteState");
+  if (f.state === "running") {
+    st.textContent = `Downloading BiRefNet: ${f.mb} of ${v.mb} MB …`;
+    clearTimeout(S.prep.matteTimer);
+    S.prep.matteTimer = setTimeout(maskInfo, 2000);
+  } else if (v.path) {
+    st.textContent = "BiRefNet is downloaded.";
+  } else {
+    st.replaceChildren(el("button", {class: "btn btn-primary",
+      text: f.state === "failed" ? "Try the download again" : `Download BiRefNet (${v.mb} MB)`, onclick: async () => {
+        await api("/api/masks/matte_fetch", {variant: sel.value}).catch((e) => { st.textContent = e.message; });
+        maskInfo(); }}), el("span", {class: "field-hint", text: f.state === "failed" ? downloadFailedText(f.error || "") :
+        " Needed once, before the first masks."}));
+  }
+  $("maskMattePreview").disabled = !$("maskMatte").checked || !v.path || !r.pictures || S.prep.running;
+}
+async function maskMattePreview() {
+  const state = $("maskMattePrevState");
+  state.textContent = "Finding them (loading BiRefNet, a few seconds) …";
+  $("maskMattePreview").disabled = true;
+  try {
+    if (S.prep.matteShownFor !== S.imageFolder) { S.prep.matteShown = []; S.prep.matteShownFor = S.imageFolder; }
+    const r = await api("/api/masks/matte_preview", {folder: S.imageFolder,
+      kind: (document.querySelector('input[name="maskKind"]:checked') || {}).value || "person",
+      variant: $("maskMatteModel").value, shown: S.prep.matteShown});
+    S.prep.matteShown = r.fresh ? r.fresh : [...S.prep.matteShown, ...r.pictures.map((p) => p.name)];
+    maskShots($("maskMattePreviews"), r.pictures);
+    state.textContent = `Blue is what the LoRA learns; nothing is saved yet. Press again for two more ` +
+      `(${Math.min(S.prep.matteShown.length, r.of)} of ${r.of} seen).`;
+  } catch (e) { state.textContent = e.message; }
+  $("maskMattePreview").disabled = false;
 }
 async function maskSamPreview() {
   $("maskSamPrevState").textContent = "Finding them (the first time loads SAM 3.1, a few seconds) …";
@@ -6283,16 +6338,15 @@ async function maskSamPreview() {
     const r = await api("/api/masks/sam_preview", {folder: S.imageFolder, include: $("maskSamInclude").value,
       exclude: $("maskSamExclude").value, shown: S.prep.samShown});
     S.prep.samShown = r.fresh ? r.fresh : [...S.prep.samShown, ...r.pictures.map((p) => p.name)];
-    $("maskSamPreviews").replaceChildren(...r.pictures.map((p) => el("figure", {class: "mask-sam-shot"},
-      el("img", {src: p.src, alt: p.name}),
-      el("figcaption", {text: p.cover ? `${p.name} · ${Math.round(p.cover * 100)}% masked` : `${p.name} · nothing found`}))));
+    maskShots($("maskSamPreviews"), r.pictures);
     $("maskSamPrevState").textContent = "Blue is what the LoRA learns; nothing is saved yet. Press again for two " +
       `more (${Math.min(S.prep.samShown.length, r.of)} of ${r.of} seen).`;
   } catch (e) { $("maskSamPrevState").textContent = e.message; }
   $("maskSamPreview").disabled = false;
 }
 function maskSamSave() {
-  S.prepSaved = {...(S.prepSaved || {}), maskSam: $("maskSam").checked, maskSamInclude: $("maskSamInclude").value,
+  S.prepSaved = {...(S.prepSaved || {}), maskSam: $("maskSam").checked, maskMatte: $("maskMatte").checked,
+    maskMatteModel: $("maskMatteModel").value, maskSamInclude: $("maskSamInclude").value,
     maskSamExclude: $("maskSamExclude").value};
   api("/api/state", {prep: S.prepSaved}).catch(() => {});
 }
@@ -6313,7 +6367,9 @@ function maskShow(r) {
     !r.faces ? "Needs face detection, which isn't installed here (run install_fizgig.py)." :
     r.baselines ? "Finds your subject by their face, with the Look Filter's 3 baselines; everyone else counts as background." :
     "Needs the Look Filter's 3 baselines: choose them and scan the folder (the last card on this tab), then come back.";
-  $("maskRun").disabled = (sam ? !(r.sam || {}).path : !r.available) || !r.pictures || S.prep.running;
+  const mv = ((r.matte || {}).variants || {})[$("maskMatteModel").value] || {};
+  $("maskRun").disabled = (sam ? !(r.sam || {}).path : !r.available ||
+    ($("maskMatte").checked && !mv.path)) || !r.pictures || S.prep.running;
 }
 // Make masks' Stop asks twice, like the training Stop: the first press turns it into "Confirm stop" for 30 s
 const MASK_STOP = {timer: null};
@@ -6339,6 +6395,7 @@ async function maskRun() {
   try {
     await api("/api/masks/make", {folder: S.imageFolder, kind, subject_only: $("maskSubject").checked,
       sam: $("maskSam").checked, include: $("maskSamInclude").value, exclude: $("maskSamExclude").value,
+      matte: $("maskMatte").checked, variant: $("maskMatteModel").value,
       overwrite: $("maskReplace").checked});
     S.prep.masking = true;
     $("maskLog").textContent = ""; $("maskLog").style.display = "";

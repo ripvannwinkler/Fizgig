@@ -429,10 +429,11 @@ def look_baselines(folder):
     return paths if len(paths) == 3 and all(os.path.isfile(p) for p in paths) else []
 
 
-def start_masks(folder, kind, subject_only=False, overwrite=False, sam=None):
+def start_masks(folder, kind, subject_only=False, overwrite=False, sam=None, matte=""):
     """Masks for every picture in the training folder (dataset/automask.py), as a prep run: the same log and state.
-    sam: {"path", "include", "exclude"} to make them with SAM 3.1 from words instead (dataset/sammask.py)."""
-    from fizgig.dataset import automask
+    sam: {"path", "include", "exclude"} to make them with SAM 3.1 from words instead (dataset/sammask.py).
+    matte: a BiRefNet checkpoint key for high-detail outlines behind the same person-finder part classes."""
+    from fizgig.dataset import automask, birefnet
     from fizgig.user_data import MODELS_DIR
     if not folder or not os.path.isdir(folder):
         raise ValueError("Choose the training folder on the Start tab first.")
@@ -445,6 +446,11 @@ def start_masks(folder, kind, subject_only=False, overwrite=False, sam=None):
         raise ValueError("Pick what the masks should show.")
     elif not automask.available():
         raise ValueError("Making masks needs the ai-edge-litert package: run the updater (update_fizgig) to add it.")
+    if matte:
+        if sam is not None:
+            raise ValueError("High-detail outlines are for the Person finder, not SAM 3.1.")
+        if not birefnet.find_model(MODELS_DIR, matte):
+            raise ValueError("Download the high-detail model on the masks card first.")
     bases = look_baselines(folder) if subject_only else []
     if subject_only and not bases:
         raise ValueError("Keeping only your subject needs the Look Filter's 3 baselines: choose them and scan the "
@@ -465,6 +471,7 @@ def start_masks(folder, kind, subject_only=False, overwrite=False, sam=None):
             what = (f"with SAM 3.1, {', '.join(sam['include'])}"
                     + (f" without {', '.join(sam['exclude'])}" if sam["exclude"] else "")) if sam is not None                 else automask.KINDS[kind].lower()
             _log(f"Making masks: {what}"
+                 + (f" (BiRefNet {matte} high-detail outlines)" if matte else "")
                  + (" - only your subject where there are several people" if subject_only else "")
                  + (" (replacing masks already there)" if overwrite else " (masks already there are kept)") + "\n\n")
             subject = det = None
@@ -480,7 +487,7 @@ def start_masks(folder, kind, subject_only=False, overwrite=False, sam=None):
                                         subject=subject, detector=det, log=_log)
             else:
                 c = automask.make_folder(folder, kind, MODELS_DIR, overwrite=overwrite, subject=subject, detector=det,
-                                         log=_log)
+                                         log=_log, matte=matte)
             st = c.get("stopped")
             _log((f"\nStopped after {st[0]} of {st[1]} pictures: " if st else "\nDone: ") + f"{c['made']} mask(s) written"
                  + (f", {c['kept']} already there kept" if c["kept"] else "")

@@ -512,6 +512,15 @@ def _sam_info():
             "gb": sammask.SIZE_GB}
 
 
+def _matte_info():
+    """The masks card's high-detail person matte: which checkpoints are here and how a download is going."""
+    from fizgig.dataset import birefnet
+    models = user_data.MODELS_DIR
+    return {"available": birefnet.available(), "default": birefnet.DEFAULT,
+            "variants": {k: {"label": v["label"], "mb": v["mb"], "path": birefnet.find_model(models, k),
+                             "fetch": birefnet.fetch_state(models, k)} for k, v in birefnet.VARIANTS.items()}}
+
+
 def update_prefs(changes: dict):
     """Only the given keys, read fresh and written atomically: the desktop app may be open on the same files."""
     with _lock:
@@ -4139,7 +4148,8 @@ class Handler(BaseHTTPRequestHandler):
                               "model_here": os.path.isfile(automask.model_path(user_data.MODELS_DIR)),
                               "model_mb": automask.MODEL_MB, "pictures": len(pics), "with_mask": have,
                               "baselines": bool(prep_jobs.look_baselines(folder)) if folder else False,
-                              "faces": prep_jobs.faces_available(), "sam": _sam_info()})
+                              "faces": prep_jobs.faces_available(), "sam": _sam_info(),
+                              "matte": _matte_info()})
         if path == "/api/prep/summary":            # the What will happen card
             from fizgig.dataset import prep as _prep
             g = lambda k, d="": (qs.get(k) or [d])[0]
@@ -5538,6 +5548,36 @@ class Handler(BaseHTTPRequestHandler):
                         b.get("baselines") or [])})
                 except ValueError as e:
                     return self.json({"error": str(e)}, 400)
+            if path == "/api/masks/matte_fetch":     # BiRefNet person matte into the models folder
+                from fizgig.dataset import birefnet
+                birefnet.download(user_data.MODELS_DIR, str(b.get("variant") or birefnet.DEFAULT))
+                return self.json({"ok": True, "matte": _matte_info()})
+            if path == "/api/masks/matte_preview":   # two pictures with the high-detail mask, nothing written
+                from fizgig.dataset import automask, birefnet
+                import base64
+                import io
+                folder = str(b.get("folder") or "")
+                kind = str(b.get("kind") or "person")
+                key = str(b.get("variant") or birefnet.DEFAULT)
+                if kind not in automask.KINDS:
+                    return self.json({"error": "Pick what the masks should show."}, 400)
+                if not birefnet.find_model(user_data.MODELS_DIR, key):
+                    return self.json({"error": "Download the high-detail model on the masks card first."}, 400)
+                try:
+                    shots, fresh = automask.preview(folder, kind, user_data.MODELS_DIR, key, shown=b.get("shown") or [])
+                except ValueError as e:
+                    return self.json({"error": str(e)}, 400)
+                except Exception as e:
+                    logger.exception("high-detail mask preview")
+                    return self.json({"error": f"BiRefNet couldn't run: {type(e).__name__}: {e}"}, 400)
+                pics = []
+                for name, pic, cover in shots:
+                    buf = io.BytesIO()
+                    pic.save(buf, "JPEG", quality=88)
+                    pics.append({"name": name, "cover": round(cover, 3),
+                                 "src": "data:image/jpeg;base64," + base64.b64encode(buf.getvalue()).decode()})
+                return self.json({"ok": True, "pictures": pics, "fresh": fresh,
+                                  "of": len(automask.pictures(folder))})
             if path == "/api/masks/sam_fetch":      # SAM 3.1 into the models folder (1.75 GB, once)
                 from fizgig.dataset import sammask
                 sammask.download(user_data.MODELS_DIR)
@@ -5638,7 +5678,9 @@ class Handler(BaseHTTPRequestHandler):
                                    "exclude": sammask.split_words(b.get("exclude"))}
                         return self.json(prep_jobs.start_masks(folder, str(b.get("kind") or ""),
                                                                bool(b.get("subject_only")), bool(b.get("overwrite")),
-                                                               sam=sam))
+                                                               sam=sam,
+                                                               matte=str(b.get("variant") or "") if b.get("matte")
+                                                               else ""))
                     return self.json(prep_jobs.look_move(folder, b.get("paths") or [],
                                                          captions.caption_ext(b.get("ext"))))
                 except ValueError as e:
