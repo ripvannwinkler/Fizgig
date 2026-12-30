@@ -11210,6 +11210,36 @@ function renderCaptions() {
       title: capMulti() && capLines(it.caption) > 1 ? "Write this file's first caption again with the model and " +
         "task above (its other lines stay; with Add as another line ticked, it adds one more line instead)" :
         "Write this file's caption again with the model and task above", onclick: () => recapRun()});
+    // Face Crop on THIS picture only: Image Prep's face target and padding from the saved settings. The mask, if
+    // any, takes the same box; the original goes to originals/. Detail crops share one caption across sizes, so no
+    // button there.
+    const faceRun = recap && !it.crop && ["png", "jpg", "jpeg", "webp", "bmp", "tif", "tiff", "gif", "avif"]
+      .includes(kind) ? async (say = (t) => { status.textContent = t; }) => {
+      say("Face-cropping…");
+      const sv = S.prepSaved || {};
+      try {
+        const r = await api("/api/prep/face_crop", {folder: capItemFolder(it), name: it.name,
+          face: sv.face || "Largest Face", padding: sv.padding || 20});
+        if (r.error) { say(r.error); return; }
+        it.size = r.size; it.time = r.time;
+        const src = `/api/media?path=${encodeURIComponent(it.path)}&t=${encodeURIComponent(TOKEN)}` +
+          `&v=${encodeURIComponent(it.time)}`;
+        if (pic) { delete pic.dataset.picture; pic.src = src; }
+        if (maskBtn) maskBtn.textContent = "Show mask";
+        if (sizeHint) sizeHint.textContent =
+          `${r.size[0]}×${r.size[1]} · ${(r.size[0] * r.size[1] / 1e6).toFixed(1)} MP` + (it.mask ? " · has a mask" : "");
+        const shown = S.lb.list.find((p) => p.cap && p.cap.it === it);
+        if (shown) {
+          shown.src = src;
+          if ($("lightbox").style.display !== "none") $("lightboxImg").src = src;
+        }
+        say(`Face-cropped to ${r.size[0]}×${r.size[1]} · original in originals/`);
+        return r;
+      } catch (e) { say(e.message); }
+    } : null;
+    const faceBtn = faceRun ? el("button", {class: "btn btn-sm", text: "Face Crop",
+      title: "Crop just this picture to its face, using Image Prep's face target and padding. Its mask is cropped " +
+        "the same way and a copy of the original goes into originals/.", onclick: () => faceRun()}) : null;
     // a clip with its sound (not Gizmo's _mute): Whisper its speech onto the caption, "... saying "words""
     const speechRun = kind === "mp4" && !/_mute$/i.test(it.name.replace(/\.[^.]+$/, "")) ? async (say = (t) => { status.textContent = t; }) => {
       say("Transcribing… (the first time downloads Whisper, ~300 MB)");
@@ -11228,12 +11258,14 @@ function renderCaptions() {
     const media = mediaFor(it);
     const card = el("div", {class: "caption-card"});
     // the big view edits, saves, re-captions and removes the same caption
-    card._cap = {ta, it, save: saveCap, recap: recap ? recapRun : null, speech: speechRun,
+    card._cap = {ta, it, save: saveCap, recap: recap ? recapRun : null, faceCrop: faceRun, speech: speechRun,
       remove: it.crop ? null : () => capRemove(it, card, status)};
     const remove = it.crop ? null : el("button", {class: "btn btn-sm", text: "Remove",
       title: "Take it out of the training set: it and its caption move into the folder's removed subfolder (nothing is deleted).",
       onclick: () => capRemove(it, card, status)});
     const size = it.size ? `${it.size[0]}×${it.size[1]} · ${(it.size[0] * it.size[1] / 1e6).toFixed(1)} MP` : "";
+    const sizeHint = size ? el("div", {class: "field-hint caption-card-size",
+      text: size + (it.mask ? " · has a mask" : "")}) : null;
     // masked training: the picture's mask (photo-masklabel.png), shown in its place on a click
     const pic = it.mask ? media.querySelector("img") || (media.tagName === "IMG" ? media : null) : null;
     const maskBtn = pic ? el("button", {class: "btn btn-sm", text: "Show mask",
@@ -11248,9 +11280,8 @@ function renderCaptions() {
       el("div", {class: "caption-card-title", text: mediaLabel(it) + (it.crop ? " · detail crop" : ""),
         title: it.crop ? "This picture's detail crop (Image Prep's Detail crops), the largest size: its caption is " +
           "copied to the crop at every other size" : ""}),
-      size ? el("div", {class: "field-hint caption-card-size", text: size + (it.mask ? " · has a mask" : "")}) : null,
-      capLossTag(it), ta,
-      el("div", {class: "field-row"}, recap, speech, maskBtn, remove, status)));
+      sizeHint, capLossTag(it), ta,
+      el("div", {class: "field-row"}, recap, faceBtn, speech, maskBtn, remove, status)));
     host.append(card);
   }
   // No fit pass here: building each card already queued the page's one fit for the frame - the setter
@@ -13591,6 +13622,7 @@ function lightboxShow(i) {
   $("lightbox").classList.toggle("with-cap", !!pic.cap);
   if (pic.cap) {
     $("lightboxCapRecap").style.display = pic.cap.recap ? "" : "none";
+    $("lightboxCapFace").style.display = pic.cap.faceCrop ? "" : "none";
     $("lightboxCapSpeech").style.display = pic.cap.speech ? "" : "none";
     $("lightboxCapText").value = pic.cap.ta.value;
     $("lightboxCapNote").textContent = "Changes save when you move to the next picture or close.";
@@ -13716,6 +13748,11 @@ function wireLightbox() {
     const pic = S.lb.list[S.lb.at];
     if (!pic || !pic.cap || !pic.cap.recap || !(await lightboxCapFlush())) return;
     await pic.cap.recap((t) => { $("lightboxCapNote").textContent = t; });
+  });
+  $("lightboxCapFace").addEventListener("click", async () => {
+    const pic = S.lb.list[S.lb.at];
+    if (!pic || !pic.cap || !pic.cap.faceCrop || !(await lightboxCapFlush())) return;
+    await pic.cap.faceCrop((t) => { $("lightboxCapNote").textContent = t; });
   });
   $("lightboxCapSpeech").addEventListener("click", async () => {
     const pic = S.lb.list[S.lb.at];

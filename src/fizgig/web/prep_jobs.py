@@ -167,6 +167,65 @@ def start(folder, mode, mp, face_label, padding, replace, crops_only=False, min_
     return {"ok": True}
 
 
+def _atomic_save_like(img, path):
+    """Save over one picture in its own format: /api/media names the content type from the extension, so PNG bytes
+    in photo.jpg would be served as image/jpeg. Temp + replace: a crash mid-write can't truncate the original."""
+    fmt = {".jpg": "JPEG", ".jpeg": "JPEG", ".png": "PNG", ".webp": "WEBP", ".gif": "GIF",
+           ".bmp": "BMP", ".tif": "TIFF", ".tiff": "TIFF", ".avif": "AVIF"}.get(
+        os.path.splitext(path)[1].lower(), "PNG")
+    tmp = path + ".fizgig-tmp"
+    try:
+        out = flatten(img) if fmt == "JPEG" and img.mode in ("RGBA", "LA", "P") else img
+        if fmt == "JPEG":
+            out.save(tmp, fmt, quality=95, subsampling=0)
+        else:
+            out.save(tmp, fmt)
+        os.replace(tmp, path)
+    except Exception:
+        try:
+            os.remove(tmp)
+        except OSError:
+            pass
+        raise
+
+
+def crop_one(path, face_label="Largest Face", padding=20):
+    """Face-crop ONE picture on the Captions card, with Image Prep's face target and padding. Its mask takes the
+    same box, and a copy of the original goes to originals/ (as Image Prep does by default), so nothing is lost.
+    Saves over the same filename, in its own format, so the card needs no rename; raises ValueError when there's no
+    face or no file. Returns the new size and mtime for the card's preview."""
+    from fizgig.dataset import prep
+    from fizgig.dataset.masks import is_mask_file
+    from fizgig.face_utils import crop_to_face
+    path = os.path.abspath(path)
+    if not os.path.isfile(path) or os.path.splitext(path)[1].lower() not in prep.IMAGE_EXTENSIONS \
+            or is_mask_file(os.path.basename(path)):
+        raise ValueError("That picture isn't there.")
+    det = _face_detector()
+    img = prep.load_image(path)
+    try:
+        faces = det.detect_from_pil(img)
+        sel, _note = prep.Prep(lambda _t: None, det).select_face(faces, prep.face_mode_of(face_label))
+        if sel is None:
+            raise ValueError("No face found in this picture — left it alone.")
+        original_size = img.size
+        pad = float(padding)
+        cropped = crop_to_face(img, sel, pad)
+    finally:
+        img.close()
+    try:
+        folder = os.path.dirname(path)
+        job = prep.Prep(lambda _t: None, det)
+        job.stash_if_inplace(path, path, folder, False)
+        _atomic_save_like(cropped, path)
+        def crop_mask(mk, sel=sel, size=original_size, pad=pad):
+            return crop_to_face(mk.resize(size) if mk.size != size else mk, sel, pad)
+        job.keep_mask(path, path, folder, False, crop_mask)
+        return {"size": list(cropped.size), "time": os.path.getmtime(path)}
+    finally:
+        cropped.close()
+
+
 def test_faces(path, face_label):
     """Test face detection on one photo: the picture with the faces boxed (the chosen one green) as a JPEG data URL,
     and each face found. Writes nothing."""

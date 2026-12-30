@@ -5600,7 +5600,7 @@ class Handler(BaseHTTPRequestHandler):
                 except ValueError as e:
                     return self.json({"error": str(e)}, 400)
             if path in ("/api/prep/run", "/api/look/scan", "/api/look/move", "/api/masks/make", "/api/dupes/scan",
-                        "/api/dupes/move"):
+                        "/api/dupes/move", "/api/prep/face_crop"):
                 folder = str(b.get("folder") or "")
                 norm = lambda p: os.path.normcase(os.path.abspath(p or "."))
                 with _lock:
@@ -5616,6 +5616,10 @@ class Handler(BaseHTTPRequestHandler):
                                                          b.get("padding") or 20, bool(b.get("replace")),
                                                          bool(b.get("crops_only")),
                                                          _min_face(b.get("min_face"))))
+                    if path == "/api/prep/face_crop":    # one picture on its Captions card
+                        return self.json(prep_jobs.crop_one(
+                            os.path.join(folder, os.path.basename(str(b.get("name") or ""))),
+                            str(b.get("face") or "Largest Face"), b.get("padding") or 20))
                     if path == "/api/dupes/scan":
                         return self.json(prep_jobs.dupes_scan(folder))
                     if path == "/api/dupes/move":
