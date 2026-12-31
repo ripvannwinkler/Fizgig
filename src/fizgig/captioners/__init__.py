@@ -21,7 +21,7 @@ import re
 import threading
 import time
 import urllib.request
-from dataclasses import dataclass, field, replace
+from dataclasses import dataclass, field
 
 KINDS = ("sentences", "tags")
 
@@ -157,7 +157,8 @@ _BY_LABEL = {d.label: d for d in CAPTIONERS}
 
 
 def get(key_or_label: str, llama_swap_url: str = "") -> CaptionerDescription | None:
-    """A description by key or label: the registry's, or one of the llama-swap lanes the server lists now."""
+    """A description by key or label: the registry's, or one of the llama-swap lanes the server lists now (its key is
+    its model id under _llama_swap_key)."""
     d = _BY_KEY.get(key_or_label) or _BY_LABEL.get(key_or_label)
     if d is not None:
         return d
@@ -180,10 +181,9 @@ def make(desc: CaptionerDescription, device: str, files: dict, precision: str = 
 
 
 # ---- the llama-swap menu, filled from the server ---------------------------------------------------------------------
-# registry.py's llama-swap entries are a curated seed: their labels, hints and token headroom. The Captions and
-# Samples tabs offer what the server serves now - GET <url>/models, the vision lanes only - so a lane added or
-# renamed in llama-swap's config appears without editing Fizgig, and a seed entry whose model the server no longer
-# lists drops out. An unreachable server offers the whole seed, as before. The URL is Preferences' llama_swap_url.
+# The Captions and Samples tabs offer exactly what the server serves now - GET <url>/models, the vision lanes only, one
+# entry per model id - so a lane added or renamed in llama-swap's config appears without editing Fizgig, and one the
+# server stops listing drops out. An unreachable server offers none. The URL is Preferences' llama_swap_url.
 
 LLAMA_SWAP_URL_DEFAULT = "http://127.0.0.1:8090/v1"
 _LLAMA_SWAP_MODULE = "fizgig.captioners.llama_swap:LlamaSwapCaptioner"
@@ -211,7 +211,7 @@ def _llama_swap_ids(url: str) -> tuple:
                     and ((m.get("capabilities") or {}).get("vision")
                          or "image" in (((m.get("architecture") or {}).get("input_modalities")) or ())))
     except Exception:
-        ids = ()                                  # unreachable: the menu offers the seed, and load() explains later
+        ids = ()                                  # unreachable: the menu offers no llama-swap lane
     with _ls_lock:
         _ls_cache.update(url=url, at=time.monotonic(), ids=ids)
     return ids
@@ -223,54 +223,21 @@ def _llama_swap_key(model_id: str) -> str:
 
 
 def _llama_swap_desc(url: str, model_id: str) -> CaptionerDescription:
-    """One lane the server lists that the seed doesn't cover. A curated sibling of the same base name (a …-gpu1 lane
-    of a curated …-gpu0 model) shares its token tweaks."""
-    base = re.sub(r"-(?:gpu\d+|\d+)$", "", str(model_id))
-    headroom, extra = 0, ()
-    for d in CAPTIONERS:
-        if isinstance(d.files, RemoteAPI) and re.sub(r"-(?:gpu\d+|\d+)$", "", d.files.model) == base:
-            headroom, extra = d.files.thinking_headroom, d.files.extra_body
-            break
+    """One lane the server lists: its id is its label, with no registry-side tweaks of its own."""
     return CaptionerDescription(
         key=_llama_swap_key(model_id), label=f"llama-swap: {model_id}", kind="sentences", module=_LLAMA_SWAP_MODULE,
-        files=RemoteAPI(url, model_id, extra_body=extra, thinking_headroom=headroom),
+        files=RemoteAPI(url, model_id),
         licence="", vram_gb=0.0, instruction=True, frames=8,
         hint="Served by the local llama-swap server (0 GB on Fizgig's GPU; can caption while another card trains).")
 
 
-def _at_url(d: CaptionerDescription, url: str) -> CaptionerDescription:
-    """A seed entry at the configured URL (its own files point at Fizgig's default llama-swap)."""
-    if d.files.base_url.rstrip("/") == url:
-        return d
-    return replace(d, files=replace(d.files, base_url=url))
-
-
 def llama_swap_captioners(url: str = "") -> list:
-    """The llama-swap captioners offered now, in menu order: the seed entries whose model the server still serves,
-    then one per other vision lane. Unreachable: the whole seed."""
+    """The llama-swap captioners offered now: one per vision lane the server lists, sorted by model id; empty when
+    it can't be reached."""
     url = str(url or "").strip().rstrip("/") or LLAMA_SWAP_URL_DEFAULT
-    seed = [d for d in CAPTIONERS if isinstance(d.files, RemoteAPI)]
-    ids = _llama_swap_ids(url)
-    if not ids:
-        return [_at_url(d, url) for d in seed]
-    out, seen = [], set()
-    for d in seed:
-        if d.files.model in ids:
-            out.append(_at_url(d, url))
-            seen.add(d.files.model)
-    out.extend(_llama_swap_desc(url, m) for m in sorted(set(ids) - seen))
-    return out
+    return [_llama_swap_desc(url, m) for m in sorted(set(_llama_swap_ids(url)))]
 
 
 def offered_captioners(url: str = "") -> list:
-    """CAPTIONERS in the menu's order, the llama-swap entries replaced by what the server offers now."""
-    seed_keys = {d.key for d in CAPTIONERS if isinstance(d.files, RemoteAPI)}
-    group, out, placed = llama_swap_captioners(url), [], False
-    for d in CAPTIONERS:
-        if d.key in seed_keys:
-            if not placed:
-                out.extend(group)
-                placed = True
-            continue
-        out.append(d)
-    return out
+    """CAPTIONERS in the menu's order, with the server's llama-swap lanes appended."""
+    return list(CAPTIONERS) + llama_swap_captioners(url)

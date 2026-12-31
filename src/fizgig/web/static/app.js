@@ -3903,6 +3903,21 @@ async function loadDatasets() {
   renderDatasets();
 }
 
+// Your training data's Reload button: pictures, masks and captions can change on disk while this page sits
+// on Start (another window, a file manager). Invalidate the options Image Prep and Captions read once, so
+// both tabs fetch fresh data when opened, and re-list the open Edit masks editor now - it keeps its own
+// picture/mask list and current canvas, so Reload on Start left it showing stale masks.
+async function reloadTrainingData() {
+  const btn = $("datasetsReload");
+  btn.disabled = true;
+  S.prep.opts = null;
+  S.cap.opts = null;
+  if (S.me) S.me.wantList = true;     // maskInfo() re-lists the editor unless it has unsaved strokes
+  try {
+    await Promise.allSettled([loadDatasets(), maskInfo()]);
+  } finally { btn.disabled = false; }
+}
+
 // a dataset's pictures in the viewer, stepping through them all
 async function datasetPictures(d) {
   const r = await api(`/api/captions?folder=${encodeURIComponent(d.path)}&ext=${encodeURIComponent(capExt())}&family=${encodeURIComponent(S.family || "")}`)
@@ -6215,7 +6230,7 @@ async function maskInfo() {
   if (!S.imageFolder) { $("maskInfo").textContent = ""; return; }
   // the editor follows the folder, and the masks a run just made
   if ($("maskEdit").open && S.me && !S.me.dirty && (S.me.folder !== S.imageFolder || S.me.wantList)) {
-    S.me.wantList = false; meOpen();
+    S.me.wantList = false; await meOpen();
   }
   const r = await api("/api/masks/info?folder=" + encodeURIComponent(S.imageFolder)).catch(() => null);
   if (!r) return;
@@ -6447,13 +6462,16 @@ async function meGo(i, force) {
   const k = Math.min(1, Math.sqrt(ME_MAX_PX / (pic.naturalWidth * pic.naturalHeight)));
   const w = Math.max(1, Math.round(pic.naturalWidth * k)), h = Math.max(1, Math.round(pic.naturalHeight * k));
   const mask = el("canvas", {width: w, height: h});
+  let haveMask = false;
   if (shown[i].mask) {
     const mimg = await meImage("/api/masks/edit/mask?" + q + "&v=" + Date.now()).catch(() => null);
-    if (mimg) meFromGray(mask, mimg);
+    if (mimg) { meFromGray(mask, mimg); haveMask = true; }
   }
+  const item = m.list.find((p) => p.name === m.name);
+  if (item) item.mask = haveMask;     // the mask can disappear between the list and its load
   m.pic = pic; m.mask = mask; m.dirty = false; m.undo = []; m.redo = [];
   meStateLine();
-  $("meState").textContent = shown[i].mask ? "" : "No mask yet: paint one with the Brush.";
+  $("meState").textContent = haveMask ? "" : "No mask yet: paint one with the Brush.";
   meFit();
 }
 function meImage(src) {
@@ -14009,7 +14027,7 @@ function wire() {
   $("purgeDays").addEventListener("input", () => { purgeLabel(); purgeHide(); });
   for (const t of ["purgeData", "purgePaused"]) $(t).addEventListener("change", purgeHide);
   $("purgeBtn").addEventListener("click", purgePreview);
-  $("datasetsReload").addEventListener("click", loadDatasets);
+  $("datasetsReload").addEventListener("click", reloadTrainingData);
   $("prepReload").addEventListener("click", reloadImages);
   // Coming back to the page after adding pictures elsewhere: bring the open tab up to date. A caption box being
   // edited is left alone (Reload captions is there for that); Image Prep's mask edits are kept by maskInfo().

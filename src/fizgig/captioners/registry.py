@@ -1,6 +1,6 @@
 """Every captioner Fizgig offers, in the model menu's order. A new captioner is a description here plus its own file in
 this folder (docs/ADDING_A_CAPTIONER.md); nothing else in Fizgig changes for it."""
-from fizgig.captioners import CaptionerDescription, HFRepo, PrefFile, RemoteAPI
+from fizgig.captioners import CaptionerDescription, HFRepo, PrefFile
 
 _FLORENCE_TASKS = ("<CAPTION>", "<DETAILED_CAPTION>", "<MORE_DETAILED_CAPTION>")
 
@@ -77,8 +77,6 @@ _JC_EXTRAS = (
     ("Keep it PG", "Do NOT include anything sexual; keep it PG.", False),
 )
 _FLORENCE = "fizgig.captioners.florence:FlorenceCaptioner"
-_LLAMA_SWAP = "fizgig.captioners.llama_swap:LlamaSwapCaptioner"
-_LLAMA_SWAP_URL = "http://127.0.0.1:8090/v1"
 
 CAPTIONERS = (
     CaptionerDescription(
@@ -101,38 +99,8 @@ CAPTIONERS = (
         key="qwen3vl", label="Qwen3-VL (Krea 2 text encoder, or the secondary captioning model)", kind="sentences",
         module="fizgig.captioners.qwen3vl:Qwen3VLCaptioner", files=PrefFile("captioner"),
         licence="Apache-2.0", vram_gb=8.0, instruction=True, frames=8),
-    # The four llama-swap entries below are a curated seed: their labels, hints and token headroom. Fizgig fills the
-    # rest of the menu from the server's own /v1/models list (offered_captioners in fizgig/captioners/__init__.py),
-    # so a lane added or renamed in llama-swap's config needs no edit here; an entry whose model the server no longer
-    # lists drops out of the menu while it is reachable.
-    CaptionerDescription(
-        key="llama_swap_qwen38_27b", label="llama-swap: Qwen3.8-27B Quasar (GPU 0)", kind="sentences",
-        module=_LLAMA_SWAP,
-        files=RemoteAPI(_LLAMA_SWAP_URL, "bas-qwen3.8-27b-quasar-mm-gpu0"),
-        licence="Apache-2.0", vram_gb=0.0, instruction=True, frames=8,
-        hint="Dense 27B vision model served on GPU 0 via local llama-swap (0 GB on Fizgig's GPU; can caption while "
-             "GPU 1 trains). Follows Fizgig's instruction tasks with strong world knowledge and thinking off."),
-    CaptionerDescription(
-        key="llama_swap_gemma4_31b", label="llama-swap: Gemma 4 31B (GPU 0)", kind="sentences",
-        module=_LLAMA_SWAP,
-        files=RemoteAPI(_LLAMA_SWAP_URL, "bas-gemma-4-31b-mm-gpu0"),
-        licence="Gemma", vram_gb=0.0, instruction=True, frames=8,
-        hint="Dense 31B vision model served on GPU 0 via local llama-swap (0 GB on Fizgig's GPU; can caption while "
-             "GPU 1 trains). Broad world knowledge and natural prose with thinking off."),
-    CaptionerDescription(
-        key="llama_swap_qwen4_35b", label="llama-swap: Qwen4-35B-A3B (GPU 0)", kind="sentences",
-        module=_LLAMA_SWAP,
-        files=RemoteAPI(_LLAMA_SWAP_URL, "bas-qwen4-35b-a3b-mm-gpu0"),
-        licence="Apache-2.0", vram_gb=0.0, instruction=True, frames=8,
-        hint="Fast 35B MoE vision model served on GPU 0 via local llama-swap (0 GB on Fizgig's GPU; can caption while "
-             "GPU 1 trains). High throughput for large batches with thinking off."),
-    CaptionerDescription(
-        key="llama_swap_muse_glimmer_30b", label="llama-swap: Muse Glimmer 1.5 30B (GPU 0)", kind="sentences",
-        module=_LLAMA_SWAP,
-        files=RemoteAPI(_LLAMA_SWAP_URL, "bas-muse-glimmer-1.5-30b-nvfp4-mm-gpu0", thinking_headroom=512),
-        licence="Meta", vram_gb=0.0, instruction=True, frames=8,
-        hint="Dense 30B vision model served on GPU 0 via local llama-swap (0 GB on Fizgig's GPU; can caption while "
-             "GPU 1 trains). Runs with low reasoning effort and extra token headroom so captions aren't truncated."),
+    # The llama-swap lanes are not listed here: the Captions and Samples tabs offer exactly what the
+    # server's /v1/models lists now (llama_swap_captioners in fizgig/captioners/__init__.py).
     CaptionerDescription(
         key="joycaption_beta_one", label="JoyCaption Beta One", kind="sentences",
         module="fizgig.captioners.joycaption:JoyCaption",

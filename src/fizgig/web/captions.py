@@ -212,8 +212,8 @@ def llama_swap_url(prefs) -> str:
 
 
 def _offered(captioner, url=""):
-    """The captioners the Captions tab can use now: the registry's, the llama-swap ones filled from the server,
-    and one whose file Preferences holds needs it set."""
+    """The captioners the Captions tab can use now: the registry's, the llama-swap lanes the server lists, and one
+    whose file Preferences holds needs it set."""
     return [d for d in _captioners.offered_captioners(url)
             if not (isinstance(d.files, _captioners.PrefFile) and d.files.pref == "captioner" and not captioner)]
 

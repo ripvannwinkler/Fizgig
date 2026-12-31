@@ -18,8 +18,8 @@ _MAX_SAMPLES = 24
 
 
 def models(url: str = "") -> list[dict]:
-    """RemoteAPI captioners that can generate sample prompts over HTTP (0 GB on Fizgig's GPU), the llama-swap ones
-    filled from the server's own model list."""
+    """RemoteAPI captioners that can generate sample prompts over HTTP (0 GB on Fizgig's GPU): exactly the llama-swap
+    lanes the server's own model list offers now."""
     return [{"key": d.key, "label": d.label} for d in captioners.offered_captioners(url)
             if isinstance(d.files, RemoteAPI)]
 

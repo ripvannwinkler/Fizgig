@@ -54,7 +54,7 @@ def _fake_popen(calls):
 
 def _start(folder, monkeypatch, tmp_path):
     monkeypatch.setattr(captions, "JOB_DIR", str(tmp_path / "jobs"))
-    return captions.ai_captions({}, "", str(folder), "llama_swap_qwen38_27b", "", "Describe it.", 10, "", True,
+    return captions.ai_captions({}, "", str(folder), "florence2_base", "", "Describe it.", 10, "", True,
                                 False, photos=True)
 
 

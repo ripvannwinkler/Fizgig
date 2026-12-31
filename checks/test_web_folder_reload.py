@@ -44,6 +44,31 @@ def test_reload_relists_the_open_mask_editor():
     assert "S.me.wantList" in gate and "meOpen()" in gate
 
 
+def test_start_reload_invalidates_both_tabs_and_relists_edit_masks():
+    # Your training data's Reload sits on Start, so the prep and captions tabs aren't open yet:
+    # invalidate their read-once options and refresh the open Edit masks editor right away.
+    js = page_text("app.js")
+    assert '$("datasetsReload").addEventListener("click", reloadTrainingData);' in js
+    start = js.index("async function reloadTrainingData()")
+    block = js[start:js.index("\n}", start) + 2]
+    assert "S.prep.opts = null" in block
+    assert "S.cap.opts = null" in block
+    assert "if (S.me) S.me.wantList = true" in block
+    for call in ("loadDatasets()", "maskInfo()"):
+        assert call in block
+    assert block.index("S.me.wantList = true") < block.index("maskInfo()")
+
+
+def test_edit_masks_reload_is_awaited_and_reconciles_a_missing_mask():
+    js = page_text("app.js")
+    assert "S.me.wantList = false; await meOpen();" in js
+    start = js.index("async function meGo(")
+    block = js[start:js.index("\n}", start) + 2]
+    assert "let haveMask = false" in block
+    assert "if (item) item.mask = haveMask" in block
+    assert "$(\"meState\").textContent = haveMask ? \"\" : \"No mask yet: paint one with the Brush.\"" in block
+
+
 def test_returning_to_the_page_refreshes_the_open_tab():
     js = page_text("app.js")
     assert 'document.addEventListener("visibilitychange", refreshOnReturn)' in js

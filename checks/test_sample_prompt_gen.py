@@ -6,12 +6,15 @@ import pytest
 from fizgig.web import sample_gen
 
 
-def test_models_lists_only_remote_api_captioners():
+def test_models_lists_only_remote_api_captioners(monkeypatch):
+    from fizgig import captioners
+    monkeypatch.setattr(captioners, "_llama_swap_ids",
+                        lambda url: ("bas-qwen4-35b-a3b-swift-mm-gpu0", "bas-gemma-4-31b-mm-gpu0"))
     ms = sample_gen.models()
-    assert ms and all("key" in m and "label" in m for m in ms)
-    keys = {m["key"] for m in ms}
-    assert all(k.startswith("llama_swap_") for k in keys)      # every remote captioner is a llama-swap lane
-    assert "qwen3vl" not in keys
+    assert [m["key"] for m in ms] == ["llama_swap_bas_gemma_4_31b_mm_gpu0",
+                                      "llama_swap_bas_qwen4_35b_a3b_swift_mm_gpu0"]   # sorted by model id
+    assert all(m["label"].startswith("llama-swap: ") for m in ms)
+    assert "qwen3vl" not in {m["key"] for m in ms}
 
 
 def test_collect_captions_reads_first_line_dedupes_and_skips_lyrics(tmp_path):
@@ -95,10 +98,12 @@ def test_generate_sends_captions_and_literal_trigger_and_returns_n_plus_1(tmp_pa
         })
 
     monkeypatch.setattr("urllib.request.urlopen", fake_urlopen)
+    from fizgig import captioners
+    monkeypatch.setattr(captioners, "_llama_swap_ids", lambda url: ("bas-qwen3.8-27b-quasar-mm-gpu0",))
     res = sample_gen.generate(
         str(tmp_path),
         count=3,
-        model="llama_swap_qwen38_27b",
+        model="llama-swap: bas-qwen3.8-27b-quasar-mm-gpu0",
         trigger="Kate Upton",
         extra="summer vibes",
     )

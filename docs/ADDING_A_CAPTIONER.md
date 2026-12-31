@@ -48,7 +48,7 @@ CaptionerDescription(
 )
 ```
 
-- **`files`** is pinned to a commit (`revision`, plus `code_revision` for a `trust_remote_code` model), so a change upstream can't swap what runs. Use `PrefFile` only for a file Preferences already holds. `RemoteAPI(url, model)` is an OpenAI-compatible HTTP vision endpoint (llama-swap): registry.py's llama-swap entries are a curated seed, and Fizgig fills the rest of the menu from the server's own `/v1/models` list (`offered_captioners` in `fizgig/captioners/__init__.py`), so a new lane needs no registry entry.
+- **`files`** is pinned to a commit (`revision`, plus `code_revision` for a `trust_remote_code` model), so a change upstream can't swap what runs. Use `PrefFile` only for a file Preferences already holds. `RemoteAPI(url, model)` is an OpenAI-compatible HTTP vision endpoint (llama-swap); its menu entries are not hard-coded anywhere in registry.py — Fizgig builds them from the server's own `/v1/models` list (`llama_swap_captioners` in `fizgig/captioners/__init__.py`), so a new lane needs no edit here.
 - **`tasks`** / **`default_task`**: a fixed menu the model understands (Florence's `<CAPTION>` …).
 - **`instruction=True`**: it follows a written instruction. It then gets Fizgig's instruction tasks and edit box. A tagger never does.
 - **`vram_gb`** is what it needs at its smallest, checked before a caption job starts beside a running run.
