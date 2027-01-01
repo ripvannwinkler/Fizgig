@@ -11341,9 +11341,11 @@ function renderCaptions() {
     const size = it.size ? `${it.size[0]}×${it.size[1]} · ${(it.size[0] * it.size[1] / 1e6).toFixed(1)} MP` : "";
     const sizeHint = size ? el("div", {class: "field-hint caption-card-size",
       text: size + (it.mask ? " · has a mask" : "")}) : null;
-    // masked training: the picture's mask (photo-masklabel.png), shown in its place on a click
-    const pic = it.mask ? media.querySelector("img") || (media.tagName === "IMG" ? media : null) : null;
-    const maskBtn = pic ? el("button", {class: "btn btn-sm", text: "Show mask",
+    // the card's picture: mediaFor returns the <img> itself for pictures. Face Crop refreshes it whether or not
+    // the picture has a mask - gating it on it.mask left unmasked cards showing the pre-crop picture. Only the
+    // mask toggle below needs a mask (photo-masklabel.png, shown in its place on a click).
+    const pic = media.querySelector("img") || (media.tagName === "IMG" ? media : null);
+    const maskBtn = it.mask && pic ? el("button", {class: "btn btn-sm", text: "Show mask",
       title: `${it.mask}: white trains fully, black only as much as the Training tab's Masked training card says.`,
       onclick: () => {
         const on = maskBtn.textContent === "Show mask";

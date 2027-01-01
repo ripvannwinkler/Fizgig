@@ -1,6 +1,8 @@
 """The Captions card's Face Crop button (web/prep_jobs.crop_one): crops just that picture, keeps its mask aligned,
 saves in the file's own format, and leaves a copy of the original in originals/ so it can be undone. No face found -
 or a mask handed in by mistake - changes nothing."""
+import pathlib
+
 import pytest
 from PIL import Image
 
@@ -68,6 +70,16 @@ def test_no_face_changes_nothing(tmp_path, monkeypatch):
     with Image.open(pic) as im:
         assert im.size == (200, 200)
     assert not (tmp_path / "originals").exists()
+
+
+def test_card_thumbnail_refreshes_without_a_mask():
+    # faceRun refreshes `pic`, so `pic` must resolve for every picture card: gating it on it.mask left
+    # unmasked cards (the usual case) showing the pre-crop picture until a re-render. Only the mask toggle
+    # still needs a mask.
+    src = (pathlib.Path(__file__).resolve().parents[1] / "src/fizgig/web/static/app.js").read_text()
+    assert 'const pic = media.querySelector("img")' in src
+    assert "const pic = it.mask ?" not in src
+    assert "const maskBtn = it.mask && pic ?" in src
 
 
 def test_rejects_a_non_picture_and_a_mask(tmp_path, monkeypatch):
